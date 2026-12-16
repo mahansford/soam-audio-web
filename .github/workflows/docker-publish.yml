@@ -2,7 +2,7 @@
 # DOCKERHUB.md as the description.
 #
 # Setup, once: in this repo's Settings → Secrets and variables → Actions, add
-#   DOCKERHUB_USERNAME  your Docker Hub username (mahansford)
+#   DOCKERHUB_USERNAME  your Docker Hub username (hansford909)
 #   DOCKERHUB_TOKEN     a Docker Hub access token with Read & Write access
 #                       (Docker Hub → Account settings → Personal access tokens)
 #
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: mahansford/soam-audio-web
+  IMAGE: hansford909/soam-audio-web
 
 jobs:
   publish:

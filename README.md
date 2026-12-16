@@ -10,15 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://hub.docker.com/r/mahansford/soam-audio-web"><img alt="Docker Hub" src="https://img.shields.io/docker/v/mahansford/soam-audio-web?label=docker%20hub&sort=semver"></a>
-  <a href="https://hub.docker.com/r/mahansford/soam-audio-web"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/mahansford/soam-audio-web"></a>
+  <a href="https://hub.docker.com/r/hansford909/soam-audio-web"><img alt="Docker Hub" src="https://img.shields.io/docker/v/hansford909/soam-audio-web?label=docker%20hub&sort=semver"></a>
+  <a href="https://hub.docker.com/r/hansford909/soam-audio-web"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/hansford909/soam-audio-web"></a>
   <a href="LICENSE"><img alt="Licence: AGPL v3" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
 </p>
 
 <p align="center">
   <a href="https://audio.soam.uk">Website</a> ·
   <a href="https://testflight.apple.com/join/PgDv5aXB">iPhone, iPad &amp; Apple TV beta (TestFlight)</a> ·
-  <a href="https://hub.docker.com/r/mahansford/soam-audio-web">Docker Hub</a>
+  <a href="https://hub.docker.com/r/hansford909/soam-audio-web">Docker Hub</a>
 </p>
 
 ![The SoAm Audio web player: Home](docs/home.png)
@@ -96,11 +96,11 @@ SoAm Audio is also on **iPhone, iPad, CarPlay and Apple TV**: see
 ## Quick start
 
 The image is on Docker Hub as
-[`mahansford/soam-audio-web`](https://hub.docker.com/r/mahansford/soam-audio-web)
+[`hansford909/soam-audio-web`](https://hub.docker.com/r/hansford909/soam-audio-web)
 (`linux/amd64` and `linux/arm64`):
 
 ```bash
-docker run -d --name soam-audio-web --restart unless-stopped -p 8090:8080 --read-only --tmpfs /tmp -e SERVER_URL="http://192.168.1.20:4533" mahansford/soam-audio-web:latest
+docker run -d --name soam-audio-web --restart unless-stopped -p 8090:8080 --read-only --tmpfs /tmp -e SERVER_URL="http://192.168.1.20:4533" hansford909/soam-audio-web:latest
 ```
 
 Or with Docker Compose:
@@ -108,7 +108,7 @@ Or with Docker Compose:
 ```yaml
 services:
   soam-audio-web:
-    image: mahansford/soam-audio-web:latest
+    image: hansford909/soam-audio-web:latest
     container_name: soam-audio-web
     restart: unless-stopped
     ports:
@@ -146,7 +146,7 @@ services:
     # … your usual Navidrome settings …
 
   soam-audio-web:
-    image: mahansford/soam-audio-web:latest
+    image: hansford909/soam-audio-web:latest
     ports:
       - "8090:8080"
     environment:
@@ -214,7 +214,7 @@ If the password is changed on the server, the next visit goes back to the sign-i
 
 ### A. From Docker Hub (simplest)
 
-Docker → **Add Container**, Repository `mahansford/soam-audio-web:latest`, map port 8080 to
+Docker → **Add Container**, Repository `hansford909/soam-audio-web:latest`, map port 8080 to
 the port you want, add the variable `SERVER_URL`, and under *Extra Parameters* put
 `--read-only --tmpfs /tmp`. Or use the template in `unraid/soam-audio-web.xml`, which has all
 of this filled in.

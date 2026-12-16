@@ -42,7 +42,7 @@ docker run -d --name soam-audio-web --restart unless-stopped \
   -p 8090:8080 --read-only --tmpfs /tmp \
   -e SERVER_URL="http://192.168.1.20:4533" \
   -e SERVER_NAME="Home Music" \
-  mahansford/soam-audio-web:latest
+  hansford909/soam-audio-web:latest
 ```
 
 Open `http://<your-server>:8090` and sign in with your Navidrome username and password.
@@ -56,7 +56,7 @@ services:
     # … your usual Navidrome settings …
 
   soam-audio-web:
-    image: mahansford/soam-audio-web:latest
+    image: hansford909/soam-audio-web:latest
     container_name: soam-audio-web
     restart: unless-stopped
     ports:

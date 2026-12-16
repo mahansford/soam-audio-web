@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>soam-audio-web</Name>
-  <Repository>mahansford/soam-audio-web:latest</Repository>
-  <Registry>https://hub.docker.com/r/mahansford/soam-audio-web</Registry>
+  <Repository>hansford909/soam-audio-web:latest</Repository>
+  <Registry>https://hub.docker.com/r/hansford909/soam-audio-web</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Support>https://github.com/mahansford/soam-audio-web/issues</Support>
