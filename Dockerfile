@@ -9,7 +9,7 @@ LABEL org.opencontainers.image.title="SoAm Audio Web" \
 # Settings the Unraid template (or `docker run -e`) can change. No rebuild needed.
 ENV SERVER_URL="" \
     SERVER_NAME="" \
-    SOURCE_URL="" \
+    SOURCE_URL="https://github.com/mahansford/soam-audio-web" \
     APP_VERSION="0.3.1"
 
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf

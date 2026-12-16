@@ -1,3 +1,3 @@
 /* Default settings, used only when serving the site folder without Docker.
    In the container this file is replaced at start-up from SERVER_URL and SERVER_NAME. */
-window.SOAM_CONFIG = { proxied: false, serverName: "", sourceUrl: "", version: "dev" };
+window.SOAM_CONFIG = { proxied: false, serverName: "", sourceUrl: "https://github.com/mahansford/soam-audio-web", version: "dev" };

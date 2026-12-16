@@ -143,7 +143,7 @@ the container after changing them.
 |---|---|
 | `SERVER_URL` | Your Navidrome or Subsonic server, **as this container reaches it**: a LAN address (`http://192.168.1.20:4533`), a container name on the same Docker network (`http://navidrome:4533`), or a public address (`https://music.example.com`). A path is fine (`https://example.com/navidrome`); a trailing `/rest` is ignored. Set it, and the sign-in page asks only for a username and password. Leave it empty, and the sign-in page asks for a server address too (see [below](#without-server_url-connecting-to-any-server)). |
 | `SERVER_NAME` | Optional. A friendly name for the server, shown on the sign-in page and at the bottom of the sidebar. Without it, the sidebar shows the site's address. |
-| `SOURCE_URL` | Optional. Where people can get the source of the copy you run, such as your fork on GitHub. Linked from the sign-in page and the server menu. Without it, those link to the licence. See [Licence](#licence). |
+| `SOURCE_URL` | Where people can get the source of the copy you run. Linked from the sign-in page and the server menu. Defaults to this project on GitHub; if you run a modified copy, set it to your fork. See [Licence](#licence). |
 | `APP_VERSION` | Optional. The version shown on the sign-in page. |
 
 The container listens on port **8080** inside; map it to whatever you like outside.
@@ -422,6 +422,8 @@ the GNU Affero General Public License for more details.
 
 You should have received a copy of the GNU Affero General Public License along with this
 program, in [`LICENSE`](./LICENSE). If not, see <https://www.gnu.org/licenses/>.
+
+The source is at <https://github.com/mahansford/soam-audio-web>.
 
 **If you run a modified copy for other people to use over a network**, the AGPL asks you to
 offer them its source. Set `SOURCE_URL` to where your version lives, and the sign-in page and

@@ -14,7 +14,7 @@ services:
       # the sign-in page asks for a server address too.
       SERVER_URL: "http://192.168.1.20:4533"
       SERVER_NAME: "Home Music"   # optional; shown on the sign-in page and in the sidebar
-      SOURCE_URL: ""              # optional; where your copy's source is (AGPL), e.g. your fork
+      SOURCE_URL: "https://github.com/mahansford/soam-audio-web"   # where your copy's source is (AGPL); change it if you run a fork
     read_only: true
     tmpfs:
       - /tmp
