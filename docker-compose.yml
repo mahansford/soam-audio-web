@@ -1,0 +1,22 @@
+# For Unraid's Compose Manager plugin, or `docker compose up -d --build`.
+services:
+  soam-audio-web:
+    build: .
+    image: soam-audio-web:latest
+    container_name: soam-audio-web
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    environment:
+      # Your Navidrome (or Subsonic) server, as this container reaches it: a LAN address,
+      # or the container name if they share a docker network (http://navidrome:4533).
+      # Set it and people sign in with just a username and password. Leave it empty and
+      # the sign-in page asks for a server address too.
+      SERVER_URL: "http://192.168.1.20:4533"
+      SERVER_NAME: "Home Music"   # optional; shown on the sign-in page and in the sidebar
+      SOURCE_URL: ""              # optional; where your copy's source is (AGPL), e.g. your fork
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

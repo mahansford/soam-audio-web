@@ -1,0 +1,950 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SoAm Audio for the web: sign-in, the library window (sidebar, pages, floating player),
+// the Up Next / Lyrics panel, full-window Now Playing, and every click and key.
+
+import { AuthMethods, config, normaliseServerURL, Session } from './api.js';
+import { icon, icons } from './icons.js';
+import { MixService } from './mixes.js';
+import { Player } from './player.js';
+import {
+  app, closeMenu, esc, Favourites, format, getList, heartButton, markCurrentSong, menuFrom, menuIsOpen, showMenu, toast,
+  artwork,
+} from './ui.js';
+import {
+  albumsView, albumView, artistsView, artistView, homeView, mixesView, mixView, playlistsView, playlistView, searchView,
+} from './views.js';
+
+const root = document.getElementById('app');
+
+const SECTIONS = [
+  { id: 'home', title: 'Home', icon: 'home' },
+  { id: 'mixes', title: 'Made for You', icon: 'sparkles' },
+  { group: 'Library' },
+  { id: 'recent', title: 'Recently Added', icon: 'clock' },
+  { id: 'albums', title: 'Albums', icon: 'stack' },
+  { id: 'artists', title: 'Artists', icon: 'mic' },
+  { id: 'favourites', title: 'Favourites', icon: 'heart' },
+  { group: 'Playlists' },
+  { id: 'playlists', title: 'Playlists', icon: 'list' },
+];
+
+// ── Sign in ───────────────────────────────────────────────
+
+function showSignIn(error = '') {
+  document.title = 'SoAm Audio';
+  const proxied = config.proxied;
+  const serverName = config.serverName;
+  root.innerHTML = `<div class="sign-in">
+    <div class="sign-in-intro">
+      <img class="sign-in-icon" src="/assets/img/icon-512.png" alt="" width="96" height="96">
+      <h1>SoAm Audio</h1>
+      <p>Your own music library in your browser, streamed from Navidrome or any Subsonic-compatible server.</p>
+      ${proxied && serverName ? `<div class="server-chip">${icon('server')}<span>${esc(serverName)}</span></div>` : ''}
+    </div>
+    <form class="group-box sign-in-form" novalidate>
+      <h2>${proxied ? 'Sign In' : 'Connect Your Server'}</h2>
+      <div class="form-rows">
+        ${proxied ? '' : `<label class="form-row"><span>Server Address</span>
+          <input name="server" type="url" placeholder="music.example.com" autocomplete="url" autocapitalize="off" spellcheck="false" required></label>`}
+        <label class="form-row"><span>Sign In With</span>
+          <select name="method">${Object.entries(AuthMethods).map(([value, m]) => `<option value="${value}">${esc(m.title)}</option>`).join('')}</select></label>
+        <label class="form-row" data-field="username"><span>Username</span>
+          <input name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+        <label class="form-row"><span data-label="secret">Password</span>
+          <input name="secret" type="password" autocomplete="current-password" required></label>
+      </div>
+      <p class="footnote" data-explain></p>
+      <label class="checkbox"><input type="checkbox" name="remember" checked><span>Keep me signed in on this browser</span></label>
+      <p class="form-error" role="alert">${error ? `${icon('warning')}<span>${esc(error)}</span>` : ''}</p>
+      <div class="form-actions"><button class="button prominent" type="submit">${proxied ? 'Sign In' : 'Connect'}</button></div>
+    </form>
+    <p class="legal">Free software under the <a href="${esc(config.sourceUrl || '/LICENSE')}" target="_blank" rel="noopener">GNU AGPL v3</a>${config.version ? ` · ${esc(config.version)}` : ''}</p>
+  </div>`;
+
+  const form = root.querySelector('form');
+  const explanations = {
+    token: 'Recommended. Your password stays in this browser; each request carries a one-time token made from it.',
+    apiKey: 'For Navidrome 0.65 or later. Create a key in Navidrome under your user menu → Players & API keys.',
+    password: "For servers that can't check tokens, such as LDAP sign-in. Your password is sent hex-encoded with each request, which isn't encryption, so use https.",
+  };
+  const methodChanged = () => {
+    const method = form.method.value;
+    form.querySelector('[data-field="username"]').hidden = !AuthMethods[method].needsUsername;
+    form.querySelector('[data-label="secret"]').textContent = method === 'apiKey' ? 'API Key' : 'Password';
+    form.secret.autocomplete = method === 'apiKey' ? 'off' : 'current-password';
+    form.querySelector('[data-explain]').textContent = explanations[method];
+  };
+  form.method.addEventListener('change', methodChanged);
+  methodChanged();
+  (proxied ? form.username : form.server).focus();
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const method = form.method.value;
+    const base = proxied ? '' : normaliseServerURL(form.server.value);
+    const username = form.username.value.trim();
+    const secret = form.secret.value;
+    const errorBox = form.querySelector('.form-error');
+    const showError = message => { errorBox.innerHTML = `${icon('warning')}<span>${esc(message)}</span>`; };
+    if (!proxied && !base) return showError('Enter your server’s address.');
+    if (AuthMethods[method].needsUsername && !username) return showError('Enter your username.');
+    if (!secret) return showError(method === 'apiKey' ? 'Enter your API key.' : 'Enter your password.');
+    const button = form.querySelector('[type=submit]');
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner small light"></span>';
+    errorBox.innerHTML = '';
+    const session = Session.fromCredentials({ base, method, username, secret });
+    try {
+      await session.ping();
+      session.save(form.remember.checked);
+      start(session);
+    } catch (error) {
+      showError(error.message);
+      button.disabled = false;
+      button.textContent = proxied ? 'Sign In' : 'Connect';
+    }
+  });
+}
+
+function signOut() {
+  app.player?.stop();
+  Session.forget();
+  location.hash = '';
+  location.reload();
+}
+
+// ── The library window ────────────────────────────────────
+
+const ui = {
+  panel: localStorage.getItem('soam.panel') || null,    // 'upNext' | 'lyrics' | null
+  nowPlaying: false,
+  npSide: localStorage.getItem('soam.np.side') || 'lyrics',
+  npShowsSide: localStorage.getItem('soam.np.showsSide') !== 'false',
+  view: null,
+  routeToken: 0,
+  sleepTimer: null,
+};
+
+function start(session) {
+  app.session = session;
+  app.favourites = new Favourites(session);
+  app.player = new Player(session);
+  app.mixes = new MixService(session);
+  document.title = 'SoAm Audio';
+  buildShell();
+  app.player.addEventListener('change', event => playerChanged(event.detail));
+  app.mixes.addEventListener('change', () => ui.view?.redrawMixes?.(page()));
+  window.addEventListener('hashchange', route);
+  route();
+  app.mixes.loadIfNeeded();
+  // Check the saved sign-in still works; if the password changed, ask again.
+  session.ping().catch(error => { if ([40, 41, 44].includes(error.code)) { Session.forget(); app.player.stop(); showSignIn(error.message); } });
+}
+
+function buildShell() {
+  root.innerHTML = `<div class="window">
+    <aside class="sidebar">
+      <div class="sidebar-search">${icon('search')}<input id="search" type="search" placeholder="Artists, Albums, Songs" aria-label="Search" autocomplete="off" spellcheck="false"></div>
+      <nav class="sidebar-list">${SECTIONS.map(s => s.group
+        ? `<div class="sidebar-group">${esc(s.group)}</div>`
+        : `<a class="sidebar-item" href="#/${s.id}" data-section="${s.id}">${icon(s.icon)}<span>${esc(s.title)}</span></a>`).join('')}
+      </nav>
+      <button class="sidebar-server" data-action="server-menu" title="${esc(app.session.username ? `Signed in as ${app.session.username}` : 'Signed in')}">${icon('server')}<span>${esc(app.session.displayName)}</span></button>
+    </aside>
+    <main class="detail">
+      <header class="toolbar">
+        <button class="tool sidebar-toggle" data-action="toggle-sidebar" title="Show Sidebar">${icon('upNext')}</button>
+        <div class="nav-buttons">
+          <button class="tool" data-action="back" title="Back">${icon('chevronLeft')}</button>
+          <button class="tool" data-action="forward" title="Forward">${icon('chevronRight')}</button>
+        </div>
+        <h1 class="toolbar-title"></h1>
+        <div class="toolbar-items"></div>
+      </header>
+      <div class="page" id="page" tabindex="-1"></div>
+      <div class="player-bar">${playerBarHTML()}</div>
+    </main>
+    <aside class="inspector" aria-label="Side panel"></aside>
+  </div>
+  <div class="now-playing" aria-hidden="true"></div>`;
+
+  const search = document.getElementById('search');
+  let debounce;
+  search.addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => {
+      const q = search.value.trim();
+      if (q) location.hash = `#/search/${encodeURIComponent(q)}`;
+      else if (location.hash.startsWith('#/search/')) location.hash = `#/${lastSection}`;
+    }, 250);
+  });
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { search.value = ''; search.dispatchEvent(new Event('input')); search.blur(); }
+  });
+  updatePlayerBar();
+  renderInspector();
+}
+
+const page = () => document.getElementById('page');
+
+// ── Routing ───────────────────────────────────────────────
+
+let lastSection = sessionStorage.getItem('soam.section') || 'home';
+
+function viewFor(hash) {
+  const [name, ...rest] = hash.replace(/^#\/?/, '').split('/');
+  const arg = decodeURIComponent(rest.join('/'));
+  switch (name) {
+    case '': case 'home': return { section: 'home', view: homeView() };
+    case 'mixes': return { section: 'mixes', view: mixesView() };
+    case 'recent': return { section: 'recent', view: albumsView({ title: 'Recently Added', fixedSort: 'newest' }) };
+    case 'albums': return { section: 'albums', view: albumsView({ title: 'Albums' }) };
+    case 'artists': return { section: 'artists', view: artistsView() };
+    case 'favourites': return { section: 'favourites', view: albumsView({ title: 'Favourites', fixedSort: 'starred' }) };
+    case 'playlists': return { section: 'playlists', view: playlistsView() };
+    case 'album': return { view: albumView(arg) };
+    case 'artist': return { view: artistView(arg) };
+    case 'playlist': return { view: playlistView(arg) };
+    case 'mix': return { view: mixView(arg) };
+    case 'search': return { view: searchView(arg), search: arg };
+    default: return { section: 'home', view: homeView() };
+  }
+}
+
+function route() {
+  closeMenu();
+  document.querySelector('.window')?.classList.remove('show-sidebar');
+  if (ui.nowPlaying) setNowPlaying(false);
+  const { section, view, search } = viewFor(location.hash);
+  ui.view?.leave?.();
+  ui.view = view;
+  const token = ++ui.routeToken;
+  if (section) { lastSection = section; sessionStorage.setItem('soam.section', section); }
+  document.querySelectorAll('.sidebar-item').forEach(a => a.classList.toggle('selected', a.dataset.section === (section || (search ? '' : lastSection))));
+  const searchField = document.getElementById('search');
+  if (search == null && searchField.value && document.activeElement !== searchField) searchField.value = '';
+  if (search != null && document.activeElement !== searchField) searchField.value = search;
+  setTitle(view.title);
+  document.querySelector('.toolbar-items').innerHTML = view.toolbar || '';
+  const el = page();
+  el.scrollTop = 0;
+  renderView(token);
+}
+
+function renderView(token = ui.routeToken, options = {}) {
+  const isCurrent = () => token === ui.routeToken;
+  return ui.view.render(page(), isCurrent, { setTitle: title => isCurrent() && setTitle(title), ...options });
+}
+
+function setTitle(title) {
+  document.querySelector('.toolbar-title').textContent = title;
+  document.title = `${title} – SoAm Audio`;
+}
+
+// ── Player bar ────────────────────────────────────────────
+
+function playerBarHTML() {
+  return `<div class="pb-now">
+      <button class="pb-art" data-action="show-now-playing" title="Show Now Playing">
+        <div class="pb-art-slot"></div><span class="pb-expand">${icon('expand')}</span></button>
+      <div class="pb-titles"><div class="pb-title"></div><div class="pb-sub"></div></div>
+      <div class="pb-heart"></div>
+    </div>
+    <div class="pb-center">${transportHTML()}${scrubberHTML()}</div>
+    <div class="pb-trailing">
+      <span class="pb-status"></span>
+      <div class="volume">${icon('volume')}<input type="range" class="volume-slider" min="0" max="1" step="0.01" aria-label="Volume"></div>
+      <button class="tool" data-action="panel" data-panel="lyrics" title="Lyrics">${icon('quote')}</button>
+      <button class="tool" data-action="panel" data-panel="upNext" title="Up Next">${icon('upNext')}</button>
+    </div>`;
+}
+
+const transportHTML = (large = false) => `<div class="transport ${large ? 'large' : ''}">
+  <button class="tool" data-action="shuffle" data-t="shuffle" title="Shuffle">${icon('shuffle')}</button>
+  <button class="tool" data-action="previous" data-t="previous" title="Previous">${icon('back')}</button>
+  <button class="tool play" data-action="toggle-play" data-t="play" title="Play">${icon('play')}</button>
+  <button class="tool" data-action="next" data-t="next" title="Next">${icon('forward')}</button>
+  <button class="tool" data-action="repeat" data-t="repeat" title="Repeat: Off">${icon('repeat')}</button>
+</div>`;
+
+const scrubberHTML = () => `<div class="scrubber">
+  <span class="time elapsed">0:00</span>
+  <input type="range" class="seek" min="0" max="1" step="any" value="0" aria-label="Position">
+  <span class="time total">0:00</span>
+</div>`;
+
+let scrubbing = false;
+
+function updatePlayerBar() {
+  const p = app.player;
+  const song = p.current;
+  const bar = document.querySelector('.player-bar');
+  if (!bar) return;
+  bar.classList.toggle('empty', !song);
+  const slot = bar.querySelector('.pb-art-slot');
+  if (slot.dataset.cover !== (song?.coverArt || '')) {
+    slot.dataset.cover = song?.coverArt || '';
+    slot.innerHTML = artwork(song?.coverArt, { size: 120, cls: 'thumb' });
+  }
+  bar.querySelector('.pb-art').disabled = !song;
+  bar.querySelector('.pb-title').textContent = song ? song.title : 'Not Playing';
+  bar.querySelector('.pb-sub').textContent = song ? [song.artist, song.album].filter(Boolean).join(' — ') : '';
+  bar.querySelector('.pb-heart').innerHTML = song ? heartButton('song', song, 'tool') : '';
+  const status = bar.querySelector('.pb-status');
+  status.innerHTML = p.isBuffering && song ? '<span class="spinner small"></span>'
+    : p.error ? `<span class="warn" title="${esc(p.error)}">${icon('warning')}</span>` : '';
+  bar.querySelector('.volume-slider').value = p.audio.volume;
+  bar.querySelector('.volume .icon').innerHTML = icons[p.audio.volume === 0 || p.audio.muted ? 'volumeOff' : 'volume'];
+  bar.querySelectorAll('[data-action="panel"]').forEach(b => {
+    const on = ui.panel === b.dataset.panel;
+    b.classList.toggle('on', on);
+    b.title = `${on ? 'Hide' : 'Show'} ${b.dataset.panel === 'lyrics' ? 'Lyrics' : 'Up Next'}`;
+  });
+  bar.querySelector('[data-panel="lyrics"]').disabled = !song;
+  document.querySelectorAll('.transport').forEach(updateTransport);
+  updateTime();
+}
+
+function updateTransport(t) {
+  const p = app.player;
+  const has = p.hasQueue;
+  const play = t.querySelector('[data-t="play"]');
+  play.innerHTML = icon(p.isPlaying ? 'pause' : 'play');
+  play.title = p.isPlaying ? 'Pause' : 'Play';
+  play.disabled = !has;
+  t.querySelector('[data-t="previous"]').disabled = !has;
+  t.querySelector('[data-t="next"]').disabled = !has;
+  const shuffle = t.querySelector('[data-t="shuffle"]');
+  shuffle.classList.toggle('on', p.isShuffled);
+  shuffle.title = p.isShuffled ? 'Shuffle On' : 'Shuffle Off';
+  const repeat = t.querySelector('[data-t="repeat"]');
+  repeat.classList.toggle('on', p.repeatMode !== 'off');
+  repeat.innerHTML = icon(p.repeatMode === 'one' ? 'repeatOne' : 'repeat');
+  repeat.title = `Repeat: ${p.repeatMode[0].toUpperCase()}${p.repeatMode.slice(1)}`;
+}
+
+function updateTime() {
+  const p = app.player;
+  const duration = p.duration;
+  document.querySelectorAll('.scrubber').forEach(s => {
+    const seek = s.querySelector('.seek');
+    seek.max = Math.max(duration, 1);
+    seek.disabled = !p.hasQueue;
+    if (!(scrubbing && seek === document.activeElement)) {
+      seek.value = p.currentTime;
+      s.querySelector('.elapsed').textContent = format.playbackTime(p.currentTime);
+    }
+    s.querySelector('.total').textContent = format.playbackTime(duration);
+    seek.style.setProperty('--fill', `${duration ? (Number(seek.value) / duration) * 100 : 0}%`);
+  });
+  if (ui.lyrics?.synced) highlightLyric();
+}
+
+function playerChanged(what) {
+  if (what === 'time') return updateTime();
+  if (what === 'recents') return;
+  updatePlayerBar();
+  markCurrentSong();
+  if (what === 'song' || what === 'queue') {
+    renderInspector();
+    if (ui.nowPlaying) renderNowPlaying();
+  }
+  if (what === 'state' && ui.nowPlaying) {
+    document.querySelector('.np-cover')?.classList.toggle('paused', !app.player.isPlaying);
+    updateNowPlayingExtras();
+  }
+  if (what === 'state') document.querySelectorAll('.queue-row.current-song .eq').forEach(el => el.classList.toggle('animating', app.player.isPlaying));
+}
+
+// ── Up Next and Lyrics ────────────────────────────────────
+
+function setPanel(panel) {
+  ui.panel = ui.panel === panel ? null : panel;
+  if (ui.panel) localStorage.setItem('soam.panel', ui.panel); else localStorage.removeItem('soam.panel');
+  renderInspector();
+  updatePlayerBar();
+}
+
+function renderInspector() {
+  const inspector = document.querySelector('.inspector');
+  if (!inspector) return;
+  document.querySelector('.window').classList.toggle('with-inspector', !!ui.panel);
+  if (!ui.panel) { inspector.innerHTML = ''; return; }
+  if (ui.panel === 'upNext') inspector.innerHTML = `<div class="panel-title">Up Next</div>${queueHTML()}`;
+  else renderLyrics(inspector, false);
+}
+
+function queueHTML() {
+  const p = app.player;
+  if (!p.hasQueue) {
+    return `<div class="state compact"><div class="state-icon">${icon('list')}</div><h3>Nothing Playing</h3><p>Songs you play show up here.</p></div>`;
+  }
+  const row = (it, current = false) => `<div class="queue-row ${current ? 'current-song' : ''}" data-item="${it.id}" data-song="${esc(it.song.id)}"
+      ${current ? '' : 'draggable="true" tabindex="0"'} title="${current ? '' : 'Double-click to play'}">
+    <div class="queue-art">${artwork(it.song.coverArt, { size: 80, cls: 'thumb' })}${current ? `<span class="eq ${p.isPlaying ? 'animating' : ''}">${icon('waveform')}</span>` : ''}</div>
+    <div class="text"><div class="title">${esc(it.song.title)}</div><div class="sub">${esc(it.song.artist || '')}</div></div>
+    ${it.auto ? `<span class="auto" title="Added by Keep Playing">${icon('infinity')}</span>` : ''}
+    <span class="time">${format.trackDuration(it.song.duration)}</span>
+    ${current ? '' : `<button class="queue-remove" data-action="queue-remove" title="Remove from Up Next">${icon('close')}</button>`}
+  </div>`;
+  const upNext = p.upNext;
+  return `<div class="queue">
+    <div class="queue-section">${esc(p.source ? `Playing from ${p.source.title}` : 'Now Playing')}</div>
+    ${row(p.currentItem, true)}
+    <div class="queue-section with-tools"><span>Up Next</span>
+      <span class="queue-tools">
+        ${p.isShuffled ? `<span class="hint" title="Shuffle is on">${icon('shuffle')}</span>` : ''}
+        ${p.repeatMode !== 'off' ? `<span class="hint" title="Repeat is on">${icon(p.repeatMode === 'one' ? 'repeatOne' : 'repeat')}</span>` : ''}
+        <button class="toggle ${p.keepPlaying ? 'on' : ''}" data-action="keep-playing" aria-pressed="${p.keepPlaying}"
+          title="Keep Playing: when the queue ends, play more music like it">${icon('infinity')}</button>
+        ${upNext.length ? '<button class="link-button" data-action="queue-clear">Clear</button>' : ''}
+      </span></div>
+    <div class="queue-list">${upNext.length ? upNext.map(it => row(it)).join('') : '<p class="queue-empty">Nothing up next.</p>'}</div>
+  </div>`;
+}
+
+async function renderLyrics(container, stage) {
+  const song = app.player.current;
+  const title = stage ? '' : '<div class="panel-title">Lyrics</div>';
+  if (!song) {
+    container.innerHTML = `${title}<div class="state compact"><div class="state-icon">${icon('quote')}</div><h3>No Lyrics</h3><p>Play a song to see its lyrics.</p></div>`;
+    ui.lyrics = null;
+    return;
+  }
+  if (ui.lyrics?.songID !== song.id) {
+    container.innerHTML = `${title}<div class="state compact"><div class="spinner small"></div></div>`;
+    const songID = song.id;
+    const lyrics = await app.session.getLyrics(song);
+    if (app.player.current?.id !== songID) return;
+    ui.lyrics = { songID, ...(lyrics || { lines: null }) };
+  }
+  const l = ui.lyrics;
+  if (!l.lines) {
+    container.innerHTML = `${title}<div class="state compact"><div class="state-icon">${icon('quote')}</div><h3>No Lyrics</h3><p>Your server doesn't have lyrics for this song.</p></div>`;
+    return;
+  }
+  container.innerHTML = `${title}<div class="lyrics ${stage ? 'stage' : ''} ${l.synced ? 'synced' : ''}">
+    ${l.lines.map((line, i) => `<p class="lyric" data-index="${i}" ${l.synced ? `data-action="lyric-seek" data-time="${line.start}"` : ''}>${esc(line.text) || '&nbsp;'}</p>`).join('')}
+    <div class="lyrics-end"></div></div>`;
+  ui.lastLyric = -1;
+  if (l.synced) highlightLyric(true);
+}
+
+function highlightLyric(force = false) {
+  const lines = ui.lyrics?.lines;
+  if (!lines) return;
+  const t = app.player.currentTime + 0.25;
+  let index = -1;
+  for (let i = 0; i < lines.length; i++) { if (lines[i].start <= t) index = i; else break; }
+  if (index === ui.lastLyric && !force) return;
+  ui.lastLyric = index;
+  document.querySelectorAll('.lyrics.synced').forEach(box => {
+    box.querySelectorAll('.lyric').forEach((p, i) => {
+      p.classList.toggle('active', i === index);
+      p.classList.toggle('past', i < index);
+    });
+    const active = box.querySelector('.lyric.active');
+    if (active && !box.matches(':hover')) {
+      const scroller = box.closest('.inspector, .np-side') || box;
+      const top = active.offsetTop - scroller.clientHeight * 0.35;
+      scroller.scrollTo({ top, behavior: force ? 'auto' : 'smooth' });
+    }
+  });
+}
+
+// ── Now Playing ───────────────────────────────────────────
+
+function setNowPlaying(on) {
+  if (on && !app.player.hasQueue) return;
+  ui.nowPlaying = on;
+  const np = document.querySelector('.now-playing');
+  np.classList.toggle('shown', on);
+  np.setAttribute('aria-hidden', !on);
+  document.querySelector('.window').inert = on;
+  if (on) { renderNowPlaying(); np.querySelector('[data-action="hide-now-playing"]')?.focus(); }
+  else setTimeout(() => { if (!ui.nowPlaying) np.innerHTML = ''; }, 400);
+}
+
+function renderNowPlaying() {
+  const np = document.querySelector('.now-playing');
+  const p = app.player;
+  const song = p.current;
+  if (!song) return setNowPlaying(false);
+  const side = ui.npShowsSide ? ui.npSide : null;
+  const format_ = [song.suffix?.toUpperCase(), song.bitRate ? `${song.bitRate} kbps` : null].filter(Boolean).join(' · ');
+  np.innerHTML = `<div class="np-backdrop"><img src="${esc(app.session.coverURL(song.coverArt, 300))}" alt=""></div>
+    <div class="np-top">
+      <button class="np-round" data-action="hide-now-playing" title="Back to Library (Esc)">${icon('chevronDown')}</button>
+      <div class="np-toggles">
+        <button class="np-round ${side === 'lyrics' ? 'on' : ''}" data-action="np-side" data-side="lyrics" title="${side === 'lyrics' ? 'Hide' : 'Show'} Lyrics">${icon('quote')}</button>
+        <button class="np-round ${side === 'upNext' ? 'on' : ''}" data-action="np-side" data-side="upNext" title="${side === 'upNext' ? 'Hide' : 'Show'} Up Next">${icon('upNext')}</button>
+      </div>
+    </div>
+    <div class="np-body ${side ? 'with-side' : ''}">
+      <div class="np-player">
+        <div class="np-cover ${p.isPlaying ? '' : 'paused'}">${artwork(song.coverArt, { size: 1000 })}</div>
+        <div class="np-titles">
+          <div class="text"><div class="title">${esc(song.title)}</div>
+            <div class="sub">${song.artistId ? `<a href="#/artist/${encodeURIComponent(song.artistId)}">${esc(song.artist || '')}</a>` : esc(song.artist || '')}${song.album ? ` — ${song.albumId ? `<a href="#/album/${encodeURIComponent(song.albumId)}">${esc(song.album)}</a>` : esc(song.album)}` : ''}</div></div>
+          ${heartButton('song', song, 'np-heart')}
+        </div>
+        <div class="np-controls">${scrubberHTML()}${transportHTML(true)}</div>
+        <div class="np-extras">
+          <button class="link-button sleep" data-action="sleep-menu">${icon('moon')}<span class="sleep-label">Sleep Timer</span></button>
+          ${format_ ? `<span class="pill">${esc(format_)}</span>` : ''}
+        </div>
+      </div>
+      ${side ? `<div class="np-side ${side}"></div>` : ''}
+    </div>`;
+  if (side === 'lyrics') renderLyrics(np.querySelector('.np-side'), true);
+  if (side === 'upNext') np.querySelector('.np-side').innerHTML = queueHTML();
+  document.querySelectorAll('.transport').forEach(updateTransport);
+  updateTime();
+  updateNowPlayingExtras();
+}
+
+function updateNowPlayingExtras() {
+  const label = document.querySelector('.now-playing .sleep-label');
+  if (!label) return;
+  const t = ui.sleepTimer;
+  label.textContent = !t ? 'Sleep Timer' : t.endOfSong ? 'End of Song'
+    : `${Math.max(1, Math.ceil((t.until - Date.now()) / 60000))} min left`;
+  label.closest('button').classList.toggle('on', !!t);
+}
+
+function setSleepTimer(option) {
+  clearTimeout(ui.sleepTimer?.timeout);
+  ui.sleepTimer = null;
+  if (option === 'end') {
+    ui.sleepTimer = { endOfSong: true, songID: app.player.current?.id };
+  } else if (option) {
+    ui.sleepTimer = { until: Date.now() + option * 60000, timeout: setTimeout(() => { app.player.pause(); ui.sleepTimer = null; updateNowPlayingExtras(); }, option * 60000) };
+  }
+  updateNowPlayingExtras();
+}
+
+setInterval(updateNowPlayingExtras, 15000);
+
+// ── Clicks ────────────────────────────────────────────────
+
+const songsFrom = el => {
+  const listID = el.closest('[data-list]')?.dataset.list;
+  return getList(listID) || { songs: [], source: null };
+};
+
+/** The selected rows of a track list, or just this row if it isn't selected. */
+function songsForRow(row) {
+  const { songs } = songsFrom(row);
+  const list = row.closest('.track-list');
+  if (list && row.classList.contains('selected')) {
+    return [...list.querySelectorAll('.track.selected')].map(r => songs[Number(r.dataset.index)]);
+  }
+  return [songs[Number(row.dataset.index)]];
+}
+
+function songMenu(row, x, y) {
+  const { songs, source } = songsFrom(row);
+  const index = Number(row.dataset.index);
+  const song = songs[index];
+  if (!song) return;
+  const inTable = !!row.closest('.track-list:not(.with-art)');
+  const loved = app.favourites.isStarred('song', song);
+  showMenu(x, y, [
+    { label: 'Play', run: () => app.player.play(songs, { startAt: index, source }) },
+    { label: 'Play Next', run: () => app.player.playNext(songsForRow(row)) },
+    { label: 'Add to Queue', run: () => app.player.addToQueue(songsForRow(row)) },
+    '-',
+    { label: loved ? 'Unlove' : 'Love', run: () => app.favourites.toggle('song', song) },
+    '-',
+    ...(!inTable && song.albumId ? [{ label: 'Go to Album', run: () => { location.hash = `#/album/${encodeURIComponent(song.albumId)}`; } }] : []),
+    ...(song.artistId ? [{ label: 'Go to Artist', run: () => { location.hash = `#/artist/${encodeURIComponent(song.artistId)}`; } }] : []),
+  ]);
+}
+
+async function albumSongs(id) {
+  const album = await app.session.getAlbum(id);
+  return { songs: album.song, source: { kind: 'album', id: album.id, title: album.name, coverArt: album.coverArt } };
+}
+
+function albumMenu(id, x, y) {
+  const run = fn => async () => { try { fn(await albumSongs(id)); } catch (error) { toast(error.message); } };
+  showMenu(x, y, [
+    { label: 'Play', run: run(({ songs, source }) => app.player.play(songs, { source })) },
+    { label: 'Shuffle', run: run(({ songs, source }) => app.player.play(songs, { shuffle: true, source })) },
+    '-',
+    { label: 'Play Next', run: run(({ songs }) => app.player.playNext(songs)) },
+    { label: 'Add to Queue', run: run(({ songs }) => app.player.addToQueue(songs)) },
+  ]);
+}
+
+function mixMenu(id, x, y) {
+  const mix = app.mixes.find(id);
+  if (!mix) return;
+  const source = { kind: 'mix', id: mix.id, title: mix.title, coverArt: mix.songs[0]?.coverArt };
+  showMenu(x, y, [
+    { label: 'Play', run: () => app.player.play(mix.songs, { source }) },
+    { label: 'Shuffle', run: () => app.player.play(mix.songs, { shuffle: true, source }) },
+    '-',
+    { label: 'Play Next', run: () => app.player.playNext(mix.songs) },
+    { label: 'Add to Queue', run: () => app.player.addToQueue(mix.songs) },
+  ]);
+}
+
+async function resume(kind, id) {
+  const p = app.player;
+  const entry = p.recents.find(r => r.kind === kind && r.id === id);
+  if (!entry) return;
+  if (p.source?.kind === kind && p.source?.id === id && p.hasQueue) { if (!p.isPlaying) p.resume(); return; }
+  try {
+    let songs, source;
+    if (kind === 'album') ({ songs, source } = await albumSongs(id));
+    else if (kind === 'playlist') {
+      const pl = await app.session.getPlaylist(id);
+      songs = pl.entry;
+      source = { kind, id, title: pl.name, coverArt: pl.coverArt || songs[0]?.coverArt };
+    } else {
+      const mix = app.mixes.find(id);
+      songs = mix?.songs || [];
+      source = { kind, id, title: entry.title, coverArt: entry.coverArt };
+    }
+    if (!songs.length) {
+      p.forgetRecent(kind, id);
+      toast(`“${entry.title}” doesn't have any songs any more.`);
+      return;
+    }
+    let index = songs.findIndex(s => s.id === entry.songID);
+    let position = entry.position;
+    // A little before where it stopped; the next song if it had nearly finished.
+    if (index < 0) { index = 0; position = 0; }
+    else if (entry.songDuration && entry.position > entry.songDuration - 10) {
+      index = (index + 1) % songs.length;
+      position = 0;
+    } else position = Math.max(0, position - 5);
+    p.play(songs, { startAt: index, source, resumeAt: position });
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+const actions = {
+  'toggle-sidebar': () => document.querySelector('.window').classList.toggle('show-sidebar'),
+  back: () => history.back(),
+  forward: () => history.forward(),
+  refresh: () => renderView(ui.routeToken, { reload: true }),
+  retry: () => (ui.view.redrawMixes && ui.view.title === 'Made for You' ? app.mixes.refresh() : renderView()),
+  'server-menu': el => menuFrom(el, [
+    { label: app.session.username ? `Signed in as ${app.session.username}` : 'Signed in with an API key', run() {}, disabled: true },
+    '-',
+    { label: 'Streaming Quality…', run: showSettings },
+    { label: 'Source Code (AGPL-3.0)…', run: () => window.open(config.sourceUrl || '/LICENSE', '_blank', 'noopener') },
+    { label: 'Sign Out', run: signOut },
+  ]),
+  love: el => {
+    const kind = el.dataset.kind;
+    const id = el.dataset.id;
+    const item = findItem(kind, id);
+    app.favourites.toggle(kind, item);
+  },
+  'shelf-scroll': el => {
+    const scroller = el.closest('.shelf').querySelector('.shelf-scroller');
+    scroller.scrollBy({ left: Number(el.dataset.dir) * scroller.clientWidth * 0.8, behavior: 'smooth' });
+  },
+  'list-play': el => {
+    const { songs, source } = songsFrom(el);
+    app.player.play(songs, { startAt: Number(el.dataset.index || 0), source });
+  },
+  'list-shuffle': el => {
+    const { songs, source } = songsFrom(el);
+    app.player.play(songs, { shuffle: true, source });
+  },
+  'list-menu': el => {
+    const { songs } = songsFrom(el);
+    menuFrom(el, [
+      { label: 'Play Next', run: () => app.player.playNext(songs) },
+      { label: 'Add to Queue', run: () => app.player.addToQueue(songs) },
+    ]);
+  },
+  'row-play': el => {
+    const row = el.closest('.track');
+    if (row.classList.contains('current') && app.player.current?.id === row.dataset.song) return app.player.resume();
+    const { songs, source } = songsFrom(row);
+    selectRow(row);
+    app.player.play(songs, { startAt: Number(row.dataset.index), source });
+  },
+  'row-menu': (el, event) => {
+    const rect = el.getBoundingClientRect();
+    songMenu(el.closest('.track'), rect.left, rect.bottom + 4);
+    event.stopPropagation();
+  },
+  pause: () => app.player.pause(),
+  resume: el => resume(el.dataset.kind, el.dataset.id),
+  'quick-picks': el => { el.disabled = true; ui.view.refreshQuickPicks?.(page()); },
+  rediscover: el => { el.disabled = true; ui.view.shuffleRediscover?.(page()); },
+  'artist-shuffle': el => ui.view.shuffle?.(el),
+  'artist-radio': el => ui.view.radio?.(el),
+  'jump-letter': (el, event) => {
+    event.preventDefault();
+    page().querySelector(`.list-section[data-letter="${CSS.escape(el.dataset.letter)}"]`)?.scrollIntoView({ behavior: 'smooth' });
+  },
+  'show-now-playing': () => setNowPlaying(true),
+  'hide-now-playing': () => setNowPlaying(false),
+  'np-side': el => {
+    const side = el.dataset.side;
+    if (ui.npShowsSide && ui.npSide === side) ui.npShowsSide = false;
+    else { ui.npSide = side; ui.npShowsSide = true; }
+    localStorage.setItem('soam.np.side', ui.npSide);
+    localStorage.setItem('soam.np.showsSide', ui.npShowsSide);
+    renderNowPlaying();
+  },
+  'sleep-menu': el => menuFrom(el, [
+    ...[15, 30, 45, 60].map(min => ({ label: `${min} Minutes`, run: () => setSleepTimer(min) })),
+    { label: 'End of Song', run: () => setSleepTimer('end') },
+    ...(ui.sleepTimer ? ['-', { label: 'Turn Off Sleep Timer', run: () => setSleepTimer(null) }] : []),
+  ]),
+  'toggle-play': () => app.player.togglePlayPause(),
+  previous: () => app.player.previous(),
+  next: () => app.player.next(),
+  shuffle: () => app.player.toggleShuffle(),
+  repeat: () => app.player.cycleRepeat(),
+  panel: el => setPanel(el.dataset.panel),
+  'keep-playing': () => app.player.setKeepPlaying(!app.player.keepPlaying),
+  'queue-clear': () => app.player.clearUpNext(),
+  'queue-remove': (el, event) => { event.stopPropagation(); app.player.removeItems([Number(el.closest('.queue-row').dataset.item)]); },
+  'lyric-seek': el => app.player.seek(Number(el.dataset.time)),
+};
+
+function findItem(kind, id) {
+  if (kind === 'song') {
+    if (app.player.current?.id === id) return app.player.current;
+    const row = document.querySelector(`[data-song="${CSS.escape(id)}"][data-list]`);
+    if (row) {
+      const song = songsFrom(row).songs[Number(row.dataset.index)];
+      if (song) return song;
+    }
+    const queued = app.player.items.find(i => i.song.id === id);
+    if (queued) return queued.song;
+  }
+  return { id, starred: false };
+}
+
+// Sleep timer: stop at the end of the song.
+function watchEndOfSong() {
+  app.player?.audio.addEventListener('ended', () => {
+    if (ui.sleepTimer?.endOfSong) { setTimeout(() => app.player.pause(), 0); ui.sleepTimer = null; updateNowPlayingExtras(); }
+  });
+}
+const startWatching = setInterval(() => { if (app.player) { watchEndOfSong(); clearInterval(startWatching); } }, 200);
+
+document.addEventListener('click', event => {
+  if (menuIsOpen() && !event.target.closest('.menu')) closeMenu();
+  const el = event.target.closest('[data-action]');
+  if (el && !el.disabled && actions[el.dataset.action]) {
+    if (el.tagName === 'A') event.preventDefault();
+    actions[el.dataset.action](el, event);
+    return;
+  }
+  const row = event.target.closest('.track');
+  if (row) {
+    if (event.metaKey || event.ctrlKey) row.classList.toggle('selected');
+    else if (event.shiftKey) extendSelection(row);
+    else selectRow(row);
+    row.focus({ preventScroll: true });
+  } else if (!event.target.closest('.menu')) {
+    document.querySelectorAll('.track.selected').forEach(r => r.classList.remove('selected'));
+  }
+  const queueRow = event.target.closest('.queue-row:not(.current-song)');
+  document.querySelectorAll('.queue-row.selected').forEach(r => r !== queueRow && r.classList.remove('selected'));
+  queueRow?.classList.add('selected');
+});
+
+let anchorRow = null;
+function selectRow(row) {
+  row.closest('.track-list').querySelectorAll('.track.selected').forEach(r => r.classList.remove('selected'));
+  row.classList.add('selected');
+  anchorRow = row;
+}
+
+function extendSelection(row) {
+  const list = row.closest('.track-list');
+  if (!anchorRow || anchorRow.closest('.track-list') !== list) return selectRow(row);
+  const rows = [...list.querySelectorAll('.track')];
+  const [a, b] = [rows.indexOf(anchorRow), rows.indexOf(row)].sort((x, y) => x - y);
+  rows.forEach((r, i) => r.classList.toggle('selected', i >= a && i <= b));
+}
+
+document.addEventListener('dblclick', event => {
+  if (event.target.closest('button, a, input')) return;
+  const row = event.target.closest('.track');
+  if (row) {
+    const { songs, source } = songsFrom(row);
+    app.player.play(songs, { startAt: Number(row.dataset.index), source });
+    return;
+  }
+  const queueRow = event.target.closest('.queue-row:not(.current-song)');
+  if (queueRow) app.player.jump(Number(queueRow.dataset.item));
+});
+
+document.addEventListener('contextmenu', event => {
+  const row = event.target.closest('.track');
+  if (row) {
+    event.preventDefault();
+    if (!row.classList.contains('selected')) selectRow(row);
+    return songMenu(row, event.clientX, event.clientY);
+  }
+  const pick = event.target.closest('.quick-pick');
+  if (pick) {
+    event.preventDefault();
+    const { songs } = songsFrom(pick);
+    const song = songs[Number(pick.dataset.index)];
+    return showMenu(event.clientX, event.clientY, [
+      { label: 'Play Next', run: () => app.player.playNext([song]) },
+      { label: 'Add to Queue', run: () => app.player.addToQueue([song]) },
+    ]);
+  }
+  const card = event.target.closest('[data-menu]');
+  if (card?.dataset.menu === 'album') { event.preventDefault(); return albumMenu(card.dataset.id, event.clientX, event.clientY); }
+  if (card?.dataset.menu === 'mix') { event.preventDefault(); return mixMenu(card.dataset.id, event.clientX, event.clientY); }
+  const queueRow = event.target.closest('.queue-row:not(.current-song)');
+  if (queueRow) {
+    event.preventDefault();
+    const id = Number(queueRow.dataset.item);
+    return showMenu(event.clientX, event.clientY, [
+      { label: 'Play Now', run: () => app.player.jump(id) },
+      { label: 'Remove from Up Next', run: () => app.player.removeItems([id]) },
+    ]);
+  }
+});
+
+document.addEventListener('change', event => {
+  if (event.target.matches('[data-change="album-sort"]')) {
+    localStorage.setItem('soam.albumSort', event.target.value);
+    renderView();
+  }
+});
+
+// Scrubbing and volume.
+document.addEventListener('input', event => {
+  const t = event.target;
+  if (t.matches('.seek')) {
+    scrubbing = true;
+    const s = t.closest('.scrubber');
+    s.querySelector('.elapsed').textContent = format.playbackTime(Number(t.value));
+    t.style.setProperty('--fill', `${(Number(t.value) / Number(t.max)) * 100}%`);
+  }
+  if (t.matches('.volume-slider')) {
+    app.player.audio.volume = Number(t.value);
+    app.player.audio.muted = false;
+    t.style.setProperty('--fill', `${Number(t.value) * 100}%`);
+  }
+});
+document.addEventListener('change', event => {
+  if (event.target.matches('.seek')) {
+    app.player.seek(Number(event.target.value));
+    scrubbing = false;
+    event.target.blur();
+  }
+});
+
+// Reordering Up Next by dragging.
+let dragging = null;
+document.addEventListener('dragstart', event => {
+  const row = event.target.closest?.('.queue-row:not(.current-song)');
+  if (!row) return;
+  dragging = Number(row.dataset.item);
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', String(dragging));
+  row.classList.add('dragging');
+});
+document.addEventListener('dragover', event => {
+  if (dragging == null) return;
+  const row = event.target.closest('.queue-row:not(.current-song)');
+  const list = event.target.closest('.queue-list');
+  if (!list) return;
+  event.preventDefault();
+  document.querySelectorAll('.queue-row.drop-before, .queue-row.drop-after').forEach(r => r.classList.remove('drop-before', 'drop-after'));
+  if (row) {
+    const rect = row.getBoundingClientRect();
+    row.classList.add(event.clientY < rect.top + rect.height / 2 ? 'drop-before' : 'drop-after');
+  }
+});
+document.addEventListener('drop', event => {
+  if (dragging == null) return;
+  event.preventDefault();
+  const target = document.querySelector('.queue-row.drop-before, .queue-row.drop-after');
+  let before = null;
+  if (target) {
+    if (target.classList.contains('drop-before')) before = Number(target.dataset.item);
+    else before = target.nextElementSibling?.dataset.item ? Number(target.nextElementSibling.dataset.item) : null;
+  }
+  const moving = dragging;
+  dragging = null;
+  if (before !== moving) app.player.moveItem(moving, before);
+});
+document.addEventListener('dragend', () => {
+  dragging = null;
+  document.querySelectorAll('.dragging, .drop-before, .drop-after').forEach(r => r.classList.remove('dragging', 'drop-before', 'drop-after'));
+});
+
+// ── Keys ──────────────────────────────────────────────────
+
+document.addEventListener('keydown', event => {
+  if (!app.player) return;
+  const typing = event.target.closest?.('input, select, textarea') && !event.target.matches('[type=range]');
+  if (event.key === 'Escape') {
+    if (menuIsOpen()) return closeMenu();
+    if (ui.nowPlaying) return setNowPlaying(false);
+    document.querySelectorAll('.track.selected').forEach(r => r.classList.remove('selected'));
+  }
+  if (typing) return;
+  const mod = event.metaKey || event.ctrlKey;
+  if (event.key === ' ' && !event.target.closest('button')) {
+    event.preventDefault();
+    app.player.togglePlayPause();
+  } else if (mod && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    document.getElementById('search').focus();
+  } else if (mod && event.key.toLowerCase() === 'r' && !event.shiftKey) {
+    event.preventDefault();
+    actions.refresh();
+  } else if (mod && event.key === 'ArrowRight') {
+    event.preventDefault(); app.player.next();
+  } else if (mod && event.key === 'ArrowLeft') {
+    event.preventDefault(); app.player.previous();
+  } else if (event.key === 'Enter' && event.target.closest('.track')) {
+    const row = event.target.closest('.track');
+    const { songs, source } = songsFrom(row);
+    app.player.play(songs, { startAt: Number(row.dataset.index), source });
+  } else if ((event.key === 'Delete' || event.key === 'Backspace') && event.target.closest('.queue-row')) {
+    const ids = [...document.querySelectorAll('.queue-row.selected')].map(r => Number(r.dataset.item));
+    if (ids.length) app.player.removeItems(ids);
+  }
+});
+
+// ── Settings ──────────────────────────────────────────────
+
+function showSettings() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet';
+  const rates = [[0, 'Original'], [320, '320 kbps'], [256, '256 kbps'], [192, '192 kbps'], [128, '128 kbps'], [96, '96 kbps']];
+  dialog.innerHTML = `<form method="dialog">
+    <h2>Streaming Quality</h2>
+    <p class="footnote">Original plays the files as they are on your server. Lower qualities are converted to MP3 by the server, which uses less data.</p>
+    <label class="form-row"><span>Quality</span><select name="rate">${rates.map(([v, l]) =>
+      `<option value="${v}" ${v === app.player.maxBitRate ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="form-actions"><button class="button" value="cancel">Cancel</button><button class="button prominent" value="ok">Done</button></div>
+  </form>`;
+  document.body.append(dialog);
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'ok') {
+      app.player.setMaxBitRate(Number(dialog.querySelector('[name=rate]').value));
+      toast('Applies from the next song.');
+    }
+    dialog.remove();
+  });
+  dialog.showModal();
+}
+
+// ── Start (last, so everything above is defined) ──────────
+
+const saved = Session.restore();
+if (saved) start(saved); else showSignIn();

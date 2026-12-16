@@ -1,0 +1,6 @@
+.git
+*.tar.gz
+build.sh
+README.md
+unraid/
+docker-compose.yml
