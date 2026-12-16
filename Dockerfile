@@ -31,7 +31,8 @@ RUN cd /usr/share/nginx/html \
  && css=$(md5sum assets/app.css | cut -c1-10) \
  && js=$(cat assets/js/*.js | md5sum | cut -c1-10) \
  && sed -i -e "s#/assets/app.css\"#/assets/app.css?v=$css\"#" \
-           -e "s#/assets/js/main.js\"#/assets/js/main.js?v=$js\"#" index.html \
+           -e "s#/assets/js/main.js\"#/assets/js/main.js?v=$js\"#" \
+           -e "s#/assets/js/theme.js\"#/assets/js/theme.js?v=$js\"#" index.html \
  && sed -i -E "s#from '\./([a-z]+)\.js'#from './\1.js?v=$js'#g" assets/js/*.js
 
 RUN chmod 0755 /docker-entrypoint.d/40-soam-config.sh

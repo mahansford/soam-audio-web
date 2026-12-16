@@ -28,8 +28,32 @@
   color-scheme: light dark;
 }
 
+/* Dark: chosen in the app (data-theme="dark"), or the system's when set to Automatic. */
+:root[data-theme="dark"] {
+  --accent: #ff5f82;
+  --accent-soft: rgba(255, 95, 130, 0.22);
+  --text: #f5f5f7;
+  --text-2: rgba(235, 235, 245, 0.6);
+  --text-3: rgba(235, 235, 245, 0.3);
+  --bg: #1e1e1f;
+  --sidebar: rgba(44, 43, 47, 0.82);
+  --sidebar-solid: #2a292d;
+  --separator: rgba(255, 255, 255, 0.1);
+  --fill: rgba(120, 120, 128, 0.24);
+  --fill-2: rgba(120, 120, 128, 0.34);
+  --hover: rgba(255, 255, 255, 0.06);
+  --selected-sidebar: rgba(255, 255, 255, 0.1);
+  --glass: rgba(48, 47, 52, 0.84);
+  --glass-edge: rgba(255, 255, 255, 0.12);
+  --shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+  --menu: rgba(44, 44, 48, 0.92);
+  --placeholder: linear-gradient(145deg, #3a393e, #2b2a2f);
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --accent: #ff5f82;
     --accent-soft: rgba(255, 95, 130, 0.22);
     --text: #f5f5f7;
@@ -664,3 +688,18 @@ dialog.sheet .form-row { border-radius: 8px; background: var(--fill); }
 @media (max-width: 760px), (max-height: 620px) {
   .about-card { position: static; flex-basis: 100%; justify-content: center; max-width: 420px; }
 }
+
+/* Appearance: Automatic / Light / Dark */
+.appearance {
+  display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--fill);
+}
+.appearance button {
+  width: 28px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--text-2);
+}
+.appearance button:hover { color: var(--text); }
+.appearance button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
+.sidebar-footer { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 10px 10px; }
+.sidebar-footer .appearance { margin-left: 4px; }
+.sidebar-footer .sidebar-server { width: 100%; margin: 0; }
+.sign-in-appearance { position: fixed; top: 16px; right: 16px; }

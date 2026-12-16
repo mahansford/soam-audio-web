@@ -88,7 +88,7 @@ SoAm Audio is also on **iPhone, iPad, CarPlay and Apple TV**: see
 - Remembers the queue and position between visits
 
 **Looks**
-- Follows the system's light or dark appearance
+- Light and dark appearance: follows the system, or pick Light or Dark with the switch at the bottom of the sidebar (remembered in this browser)
 - Works in a narrow window and on phones (the sidebar slides in)
 
 ---

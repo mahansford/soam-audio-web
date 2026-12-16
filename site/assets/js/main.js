@@ -35,6 +35,7 @@ function showSignIn(error = '') {
   const proxied = config.proxied;
   const serverName = config.serverName;
   root.innerHTML = `<div class="sign-in">
+    <div class="sign-in-appearance">${appearanceButtons()}</div>
     <div class="sign-in-intro">
       <img class="sign-in-icon" src="/assets/img/icon-512.png" alt="" width="96" height="96">
       <h1>SoAm Audio</h1>
@@ -123,6 +124,41 @@ function aboutCard() {
   </aside>`;
 }
 
+// ── Appearance ────────────────────────────────────────────
+
+const THEMES = [['auto', 'auto', 'Automatic'], ['light', 'sun', 'Light'], ['dark', 'moon', 'Dark']];
+const currentTheme = () => document.documentElement.dataset.theme || 'auto';
+
+function appearanceButtons() {
+  const current = currentTheme();
+  return `<div class="appearance" role="group" aria-label="Appearance">${THEMES.map(([value, symbol, label]) =>
+    `<button data-action="theme" data-theme="${value}" title="${label}${value === 'auto' ? ' (match the system)' : ''}"
+      aria-label="${label}" aria-pressed="${value === current}">${icon(symbol)}</button>`).join('')}</div>`;
+}
+
+function setTheme(theme) {
+  if (theme === 'light' || theme === 'dark') {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('soam.theme', theme);
+  } else {
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem('soam.theme');
+  }
+  document.querySelectorAll('.appearance button').forEach(b => b.setAttribute('aria-pressed', b.dataset.theme === currentTheme()));
+  updateThemeColor();
+}
+
+/** The browser's own bars (on phones) follow the chosen appearance too. */
+function updateThemeColor() {
+  const dark = currentTheme() === 'dark' || (currentTheme() === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
+    meta.content = dark ? '#1c1c1e' : '#f6f5f8';
+    meta.removeAttribute('media');
+  });
+}
+updateThemeColor();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateThemeColor);
+
 function signOut() {
   app.player?.stop();
   Session.forget();
@@ -166,7 +202,10 @@ function buildShell() {
         ? `<div class="sidebar-group">${esc(s.group)}</div>`
         : `<a class="sidebar-item" href="#/${s.id}" data-section="${s.id}">${icon(s.icon)}<span>${esc(s.title)}</span></a>`).join('')}
       </nav>
-      <button class="sidebar-server" data-action="server-menu" title="${esc(app.session.username ? `Signed in as ${app.session.username}` : 'Signed in')}">${icon('server')}<span>${esc(app.session.displayName)}</span></button>
+      <div class="sidebar-footer">
+        ${appearanceButtons()}
+        <button class="sidebar-server" data-action="server-menu" title="${esc(app.session.username ? `Signed in as ${app.session.username}` : 'Signed in')}">${icon('server')}<span>${esc(app.session.displayName)}</span></button>
+      </div>
     </aside>
     <main class="detail">
       <header class="toolbar">
@@ -644,6 +683,7 @@ async function resume(kind, id) {
 }
 
 const actions = {
+  theme: el => setTheme(el.dataset.theme),
   'toggle-sidebar': () => document.querySelector('.window').classList.toggle('show-sidebar'),
   back: () => history.back(),
   forward: () => history.forward(),

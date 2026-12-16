@@ -28,7 +28,7 @@ unprivileged nginx container. No build step, no tracking, nothing loaded from ot
 - **Albums, Artists, Playlists, Favourites** and search as you type
 - **Queue** with shuffle, repeat, drag to reorder and **Keep Playing**
 - **Synced lyrics**, full-window **Now Playing**, sleep timer, media keys
-- Light and dark appearance; works on phones too
+- Light and dark appearance (automatic, or pick one); works on phones too
 
 | | |
 |---|---|
