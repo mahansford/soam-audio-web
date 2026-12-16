@@ -4,3 +4,6 @@ build.sh
 README.md
 unraid/
 docker-compose.yml
+docs/
+DOCKERHUB.md
+.github/

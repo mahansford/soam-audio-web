@@ -58,6 +58,7 @@ function showSignIn(error = '') {
       <p class="form-error" role="alert">${error ? `${icon('warning')}<span>${esc(error)}</span>` : ''}</p>
       <div class="form-actions"><button class="button prominent" type="submit">${proxied ? 'Sign In' : 'Connect'}</button></div>
     </form>
+    ${aboutCard()}
     <p class="legal">Free software under the <a href="${esc(config.sourceUrl || '/LICENSE')}" target="_blank" rel="noopener">GNU AGPL v3</a>${config.version ? ` · ${esc(config.version)}` : ''}</p>
   </div>`;
 
@@ -104,6 +105,22 @@ function showSignIn(error = '') {
       button.textContent = proxied ? 'Sign In' : 'Connect';
     }
   });
+}
+
+/** Bottom right of the sign-in page: the SoAm Audio apps and website. */
+function aboutCard() {
+  if (!config.websiteUrl && !config.testflightUrl) return '';
+  return `<aside class="about-card">
+    <img src="/assets/img/icon-512.png" alt="" width="40" height="40">
+    <div class="about-text">
+      <div class="about-title">SoAm Audio</div>
+      <div class="about-sub">Also on iPhone, iPad, CarPlay and Apple TV</div>
+      <div class="about-links">
+        ${config.websiteUrl ? `<a href="${esc(config.websiteUrl)}" target="_blank" rel="noopener">${esc(new URL(config.websiteUrl).host)}</a>` : ''}
+        ${config.testflightUrl ? `<a class="about-beta" href="${esc(config.testflightUrl)}" target="_blank" rel="noopener">Join the TestFlight Beta</a>` : ''}
+      </div>
+    </div>
+  </aside>`;
 }
 
 function signOut() {
@@ -636,6 +653,10 @@ const actions = {
     { label: app.session.username ? `Signed in as ${app.session.username}` : 'Signed in with an API key', run() {}, disabled: true },
     '-',
     { label: 'Streaming Quality…', run: showSettings },
+    ...(config.websiteUrl || config.testflightUrl ? ['-'] : []),
+    ...(config.websiteUrl ? [{ label: 'SoAm Audio Website…', run: () => window.open(config.websiteUrl, '_blank', 'noopener') }] : []),
+    ...(config.testflightUrl ? [{ label: 'Get the Apps on TestFlight…', run: () => window.open(config.testflightUrl, '_blank', 'noopener') }] : []),
+    '-',
     { label: 'Source Code (AGPL-3.0)…', run: () => window.open(config.sourceUrl || '/LICENSE', '_blank', 'noopener') },
     { label: 'Sign Out', run: signOut },
   ]),

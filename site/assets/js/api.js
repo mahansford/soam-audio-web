@@ -11,7 +11,7 @@ const CLIENT = 'SoAmAudioWeb';
 const API_VERSION = '1.16.1';
 const STORE_KEY = 'soam.session';
 
-export const config = Object.assign({ proxied: false, serverName: '', sourceUrl: '', version: '' }, window.SOAM_CONFIG || {});
+export const config = Object.assign({ proxied: false, serverName: '', sourceUrl: '', websiteUrl: '', testflightUrl: '', version: '' }, window.SOAM_CONFIG || {});
 
 export class SubsonicError extends Error {
   constructor(message, code) {

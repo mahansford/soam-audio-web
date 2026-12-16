@@ -14,6 +14,8 @@ services:
       # the sign-in page asks for a server address too.
       SERVER_URL: "http://192.168.1.20:4533"
       SERVER_NAME: "Home Music"   # optional; shown on the sign-in page and in the sidebar
+      WEBSITE_URL: "https://audio.soam.uk"      # the SoAm Audio website; empty hides the link
+      TESTFLIGHT_URL: "https://testflight.apple.com/join/PgDv5aXB"   # the apps' beta; empty hides the link
       SOURCE_URL: "https://github.com/mahansford/soam-audio-web"   # where your copy's source is (AGPL); change it if you run a fork
     read_only: true
     tmpfs:

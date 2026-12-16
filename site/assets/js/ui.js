@@ -112,13 +112,17 @@ export function mixCover(mix, { compact = false } = {}) {
   const artists = leadingArtists(mix.songs || []);
   const photo = featured ? app.session.coverURL(`ar-${featured.artistID}`, 300) : '';
   const fallback = featured?.fallbackCover ? app.session.coverURL(featured.fallbackCover, 300) : '';
-  return `<div class="mix-cover ${compact ? 'compact' : ''}" style="--hue:${hue}">
+  // Long words shrink to fit, as the apps do, rather than breaking mid-word.
+  const headline = mixHeadline(mix);
+  const longest = Math.max(...headline.split(/\s+/).map(w => w.length));
+  const fit = Math.min(1, compact ? 6 / Math.max(headline.length, 1) : 7.5 / Math.max(longest, 1));
+  return `<div class="mix-cover ${compact ? 'compact' : ''}" style="--hue:${hue};--fit:${fit.toFixed(3)}">
     <div class="mix-symbol">${icon(mix.kind === 'heavyRotation' ? 'waveform' : mix.kind === 'favourites' ? 'heartFill' : mix.kind === 'artistRadio' ? 'radio' : mix.kind.startsWith('decade') ? 'clock' : 'sparkles')}</div>
     ${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" ${fallback ? `data-fallback="${esc(fallback)}"` : ''}>` : ''}
     <div class="mix-shade"></div>
     <div class="mix-poster">
       <div class="mix-kicker">${icon('play')}<span>${esc(mixKicker(mix))}</span></div>
-      <div class="mix-headline">${esc(mixHeadline(mix))}</div>
+      <div class="mix-headline">${esc(headline)}</div>
       ${artists.length ? `<div class="mix-artists">${esc(artists.join(' · ').toUpperCase())}</div>` : ''}
     </div>
   </div>`;

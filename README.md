@@ -1,17 +1,44 @@
-# SoAm Audio for the web
+<p align="center">
+  <img src="site/assets/img/icon-512.png" width="128" height="128" alt="SoAm Audio icon">
+</p>
+
+<h1 align="center">SoAm Audio for the web</h1>
+
+<p align="center">
+  <b>Your Navidrome music library in the browser, with the look of the SoAm Audio Mac app.</b><br>
+  One small Docker container. Set your server once, and sign in with just a username and password.
+</p>
+
+<p align="center">
+  <a href="https://hub.docker.com/r/mahansford/soam-audio-web"><img alt="Docker Hub" src="https://img.shields.io/docker/v/mahansford/soam-audio-web?label=docker%20hub&sort=semver"></a>
+  <a href="https://hub.docker.com/r/mahansford/soam-audio-web"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/mahansford/soam-audio-web"></a>
+  <a href="LICENSE"><img alt="Licence: AGPL v3" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
+</p>
+
+<p align="center">
+  <a href="https://audio.soam.uk">Website</a> ·
+  <a href="https://testflight.apple.com/join/PgDv5aXB">iPhone, iPad &amp; Apple TV beta (TestFlight)</a> ·
+  <a href="https://hub.docker.com/r/mahansford/soam-audio-web">Docker Hub</a>
+</p>
+
+![The SoAm Audio web player: Home](docs/home.png)
 
 A web music player for your self-hosted **Navidrome** server (or any Subsonic-compatible
 server), with the look and feel of the SoAm Audio Mac app: a translucent sidebar, album
 shelves, track tables, a floating glass player bar, an Up Next and Lyrics panel, and a
 full-window Now Playing with blurred artwork.
 
-It ships as one small Docker container (unprivileged nginx on Alpine). Set your music
-server's address once in the container's settings, and people sign in with just a
-username and password.
+| | |
+|---|---|
+| ![An album](docs/album.png) | ![Now Playing](docs/now-playing.png) |
+| ![Made for You mixes](docs/mixes.png) | ![Dark appearance](docs/home-dark.png) |
 
 - No build step, no frameworks, no web fonts, no analytics, nothing loaded from other sites
 - Plain HTML, CSS and JavaScript modules: what the container serves *is* the source
 - Free software under the [GNU Affero General Public License v3](#licence)
+
+SoAm Audio is also on **iPhone, iPad, CarPlay and Apple TV**: see
+[audio.soam.uk](https://audio.soam.uk), or [join the TestFlight beta](https://testflight.apple.com/join/PgDv5aXB).
 
 ---
 
@@ -68,13 +95,20 @@ username and password.
 
 ## Quick start
 
-With Docker Compose. Copy this project somewhere, edit `docker-compose.yml`:
+The image is on Docker Hub as
+[`mahansford/soam-audio-web`](https://hub.docker.com/r/mahansford/soam-audio-web)
+(`linux/amd64` and `linux/arm64`):
+
+```bash
+docker run -d --name soam-audio-web --restart unless-stopped -p 8090:8080 --read-only --tmpfs /tmp -e SERVER_URL="http://192.168.1.20:4533" mahansford/soam-audio-web:latest
+```
+
+Or with Docker Compose:
 
 ```yaml
 services:
   soam-audio-web:
-    build: .
-    image: soam-audio-web:latest
+    image: mahansford/soam-audio-web:latest
     container_name: soam-audio-web
     restart: unless-stopped
     ports:
@@ -92,20 +126,13 @@ services:
 then:
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 and open <http://localhost:8090>.
 
-Or with `docker run`, after building the image:
-
-```bash
-docker build -t soam-audio-web:latest .
-```
-
-```bash
-docker run -d --name soam-audio-web --restart unless-stopped -p 8090:8080 --read-only --tmpfs /tmp -e SERVER_URL="http://192.168.1.20:4533" -e SERVER_NAME="Home Music" soam-audio-web:latest
-```
+To build the image yourself instead, use `build: .` in place of `image:` (this folder's
+`docker-compose.yml` does), or `docker build -t soam-audio-web .`.
 
 ### Running next to Navidrome
 
@@ -119,7 +146,7 @@ services:
     # … your usual Navidrome settings …
 
   soam-audio-web:
-    build: ./soam-audio-web
+    image: mahansford/soam-audio-web:latest
     ports:
       - "8090:8080"
     environment:
@@ -143,6 +170,8 @@ the container after changing them.
 |---|---|
 | `SERVER_URL` | Your Navidrome or Subsonic server, **as this container reaches it**: a LAN address (`http://192.168.1.20:4533`), a container name on the same Docker network (`http://navidrome:4533`), or a public address (`https://music.example.com`). A path is fine (`https://example.com/navidrome`); a trailing `/rest` is ignored. Set it, and the sign-in page asks only for a username and password. Leave it empty, and the sign-in page asks for a server address too (see [below](#without-server_url-connecting-to-any-server)). |
 | `SERVER_NAME` | Optional. A friendly name for the server, shown on the sign-in page and at the bottom of the sidebar. Without it, the sidebar shows the site's address. |
+| `WEBSITE_URL` | The SoAm Audio website, linked from the sign-in page and the server menu. Defaults to <https://audio.soam.uk>; empty hides it. |
+| `TESTFLIGHT_URL` | The SoAm Audio apps' TestFlight beta, linked from the sign-in page and the server menu. Defaults to the public beta link; empty hides it. |
 | `SOURCE_URL` | Where people can get the source of the copy you run. Linked from the sign-in page and the server menu. Defaults to this project on GitHub; if you run a modified copy, set it to your fork. See [Licence](#licence). |
 | `APP_VERSION` | Optional. The version shown on the sign-in page. |
 
@@ -183,7 +212,14 @@ If the password is changed on the server, the next visit goes back to the sign-i
 
 ## Putting it on Unraid
 
-### A. Compose Manager (easiest to update)
+### A. From Docker Hub (simplest)
+
+Docker → **Add Container**, Repository `mahansford/soam-audio-web:latest`, map port 8080 to
+the port you want, add the variable `SERVER_URL`, and under *Extra Parameters* put
+`--read-only --tmpfs /tmp`. Or use the template in `unraid/soam-audio-web.xml`, which has all
+of this filled in.
+
+### B. Compose Manager (build it yourself)
 
 1. Install **Compose Manager** from Community Applications.
 2. Copy this folder to the server, e.g. `/mnt/user/appdata/soam-audio-web`.
@@ -192,7 +228,7 @@ If the password is changed on the server, the next visit goes back to the sign-i
 
 To update, copy the new files over and **Compose Up** again (it rebuilds).
 
-### B. Build on another computer, load the image on Unraid
+### C. Build on another computer, load the image on Unraid
 
 ```bash
 ./build.sh
@@ -359,6 +395,9 @@ docker/40-soam-config.sh
                         Runs at container start: writes config.js, the /rest/ proxy and the
                         Content-Security-Policy from the environment variables
 unraid/                 Unraid container template
+docs/                   Screenshots
+DOCKERHUB.md            The description shown on Docker Hub
+.github/workflows/      Publishes the image and description to Docker Hub
 Dockerfile, docker-compose.yml, build.sh
 LICENSE                 GNU AGPL v3
 ```

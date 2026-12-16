@@ -86,6 +86,8 @@ window.SOAM_CONFIG = {
   proxied: $proxied,
   serverName: "$(js_string "${SERVER_NAME:-}")",
   sourceUrl: "$(js_string "${SOURCE_URL:-}")",
+  websiteUrl: "$(js_string "${WEBSITE_URL:-}")",
+  testflightUrl: "$(js_string "${TESTFLIGHT_URL:-}")",
   version: "$(js_string "${APP_VERSION:-}")"
 };
 CONFIG
