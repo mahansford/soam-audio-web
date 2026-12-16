@@ -1,4 +1,4 @@
-<?xml version="1.0"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>soam-audio-web</Name>
   <Repository>hansford909/soam-audio-web:latest</Repository>
@@ -6,10 +6,25 @@
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Support>https://github.com/mahansford/soam-audio-web/issues</Support>
-  <Project>https://audio.soam.uk</Project>
+  <Project>https://github.com/mahansford/soam-audio-web</Project>
+  <TemplateURL>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/templates/soam-audio-web.xml</TemplateURL>
+  <ReadMe>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/README.md</ReadMe>
+  <License>AGPL-3.0-or-later</License>
   <Icon>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/site/assets/img/icon-512.png</Icon>
   <Overview>SoAm Audio for the web: a music player for your Navidrome or Subsonic server, in the style of the SoAm Audio Mac app. Set your server address once here and people sign in with just a username and password.</Overview>
-  <Category>MediaServer:Music</Category>
+  <Category>MediaServer:Music MediaApp:Music</Category>
+  <ExtraSearchTerms>navidrome subsonic music player web soam</ExtraSearchTerms>
+  <Requires>A Navidrome or other Subsonic-compatible music server that this container can reach.</Requires>
+  <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/home.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/album.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/now-playing.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/home-dark.png</Screenshot>
+  <Changes>
+### 0.3.1
+- First public release: a web player for Navidrome and Subsonic in the style of the SoAm Audio Mac app
+- Light, dark or automatic appearance
+- Made for You daily mixes, Quick Picks, Jump Back In, lyrics and Up Next
+  </Changes>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <ExtraParams>--read-only --tmpfs /tmp --security-opt no-new-privileges:true</ExtraParams>
   <Config Name="Web UI Port" Target="8080" Default="8090" Mode="tcp" Description="Port for the web player." Type="Port" Display="always" Required="true" Mask="false">8090</Config>

@@ -212,11 +212,14 @@ If the password is changed on the server, the next visit goes back to the sign-i
 
 ## Putting it on Unraid
 
+Once it's listed in **Community Apps**, search the Apps tab for *SoAm Audio*, click
+Install, fill in **Music Server** (`SERVER_URL`), and you're done. Until then:
+
 ### A. From Docker Hub (simplest)
 
 Docker → **Add Container**, Repository `hansford909/soam-audio-web:latest`, map port 8080 to
 the port you want, add the variable `SERVER_URL`, and under *Extra Parameters* put
-`--read-only --tmpfs /tmp`. Or use the template in `unraid/soam-audio-web.xml`, which has all
+`--read-only --tmpfs /tmp`. Or use the template in `templates/soam-audio-web.xml`, which has all
 of this filled in.
 
 ### B. Compose Manager (build it yourself)
@@ -241,7 +244,7 @@ server (e.g. into `/mnt/user/appdata/`), then in the Unraid terminal:
 docker load -i /mnt/user/appdata/soam-audio-web.tar.gz
 ```
 
-Then copy `unraid/soam-audio-web.xml` to
+Then copy `templates/soam-audio-web.xml` to
 `/boot/config/plugins/dockerMan/templates-user/my-soam-audio-web.xml` and add it from
 Docker → **Add Container** → Template. Fill in **Music Server** (`SERVER_URL`).
 
@@ -394,7 +397,8 @@ nginx/default.conf      nginx: security headers, caching, /healthz, the app's ro
 docker/40-soam-config.sh
                         Runs at container start: writes config.js, the /rest/ proxy and the
                         Content-Security-Policy from the environment variables
-unraid/                 Unraid container template
+templates/              Unraid container template (Community Apps)
+ca_profile.xml          Unraid Community Apps profile
 docs/                   Screenshots
 DOCKERHUB.md            The description shown on Docker Hub
 .github/workflows/      Publishes the image and description to Docker Hub

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>SoAm Audio makes music players for your own self-hosted library. **SoAm Audio for the web** is an open-source (AGPL-3.0) web player for Navidrome and other Subsonic-compatible servers, with the look of the SoAm Audio Mac app. SoAm Audio is also on iPhone, iPad, CarPlay and Apple TV: see audio.soam.uk.</Profile>
+  <Icon>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/site/assets/img/icon-512.png</Icon>
+  <WebPage>https://audio.soam.uk</WebPage>
+</CommunityApplications>
