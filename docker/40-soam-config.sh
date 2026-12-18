@@ -49,6 +49,9 @@ location /rest/ {
     rewrite ^/rest/(.*)\$ $prefix/rest/\$1 break;
     proxy_pass \$soam_upstream;
 
+    # Requests carry the sign-in token, so keep them out of the container's log.
+    access_log off;
+
     proxy_http_version 1.1;
     proxy_set_header Connection "";
     proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
@@ -69,6 +72,13 @@ PROXY
   proxied=true
 fi
 
+# Christmas decorations: "auto" (1 December to 6 January), "on" (all year) or "off".
+case "$(printf '%s' "${CHRISTMAS:-auto}" | tr '[:upper:]' '[:lower:]')" in
+  off|false|no|0) christmas=off ;;
+  on|true|yes|1) christmas=on ;;
+  *) christmas=auto ;;
+esac
+
 # The browser only talks to this container when it's passing requests through; otherwise
 # it has to reach whichever server someone types in.
 if [ "$proxied" = true ]; then
@@ -88,6 +98,7 @@ window.SOAM_CONFIG = {
   sourceUrl: "$(js_string "${SOURCE_URL:-}")",
   websiteUrl: "$(js_string "${WEBSITE_URL:-}")",
   testflightUrl: "$(js_string "${TESTFLIGHT_URL:-}")",
+  christmas: "$christmas",
   version: "$(js_string "${APP_VERSION:-}")"
 };
 CONFIG

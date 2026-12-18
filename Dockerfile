@@ -15,6 +15,7 @@ ENV SERVER_URL="" \
     WEBSITE_URL="https://audio.soam.uk" \
     TESTFLIGHT_URL="https://testflight.apple.com/join/PgDv5aXB" \
     SOURCE_URL="https://github.com/mahansford/soam-audio-web" \
+    CHRISTMAS="auto" \
     APP_VERSION="${APP_VERSION}"
 
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf

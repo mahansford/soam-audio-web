@@ -20,6 +20,11 @@
   <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/now-playing.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/home-dark.png</Screenshot>
   <Changes>
+### 0.4.0
+- Christmas update: snow, fairy lights, a countdown and a Christmas Mix made from your library
+- Fixed: the player was blank on phones; tap a song to play it on touch screens
+- Fixed: unloving albums, resuming where you left off, the sleep timer, lyrics timing and more
+
 ### 0.3.1
 - First public release: a web player for Navidrome and Subsonic in the style of the SoAm Audio Mac app
 - Light, dark or automatic appearance
@@ -33,4 +38,5 @@
   <Config Name="Website Link" Target="WEBSITE_URL" Default="https://audio.soam.uk" Mode="" Description="The SoAm Audio website, linked from the sign-in page and menu. Empty hides it." Type="Variable" Display="advanced" Required="false" Mask="false">https://audio.soam.uk</Config>
   <Config Name="TestFlight Link" Target="TESTFLIGHT_URL" Default="https://testflight.apple.com/join/PgDv5aXB" Mode="" Description="The SoAm Audio apps' TestFlight beta, linked from the sign-in page and menu. Empty hides it." Type="Variable" Display="advanced" Required="false" Mask="false">https://testflight.apple.com/join/PgDv5aXB</Config>
   <Config Name="Source Code Link" Target="SOURCE_URL" Default="https://github.com/mahansford/soam-audio-web" Mode="" Description="Optional link to the source of the copy you run (AGPL)." Type="Variable" Display="advanced" Required="false" Mask="false">https://github.com/mahansford/soam-audio-web</Config>
+  <Config Name="Christmas" Target="CHRISTMAS" Default="auto|on|off" Mode="" Description="Christmas decorations and the Christmas Mix: auto (1 December to 6 January), on (all year) or off." Type="Variable" Display="advanced" Required="false" Mask="false">auto</Config>
 </Container>

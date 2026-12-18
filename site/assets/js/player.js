@@ -33,6 +33,8 @@ export class Player extends EventTarget {
     this.scrobbled = false;
     this.nowPlayingSent = false;
     this.pendingSeek = null;
+    this.stopAfterSong = false;  // the sleep timer's End of Song
+    this.stopped = false;
     this.keyPrefix = `soam.${session.storageKey}`;
     this.recents = this.load('recents', []);
     const prefs = this.load('prefs', {});
@@ -50,7 +52,7 @@ export class Player extends EventTarget {
     a.addEventListener('canplay', () => { this.isBuffering = false; this.changed('state'); });
     a.addEventListener('loadedmetadata', () => {
       if (this.pendingSeek != null) {
-        a.currentTime = Math.min(this.pendingSeek, Math.max(a.duration - 1, 0));
+        a.currentTime = Math.max(0, Number.isFinite(a.duration) ? Math.min(this.pendingSeek, a.duration - 1) : this.pendingSeek);
         this.pendingSeek = null;
       }
       this.changed('time');
@@ -58,7 +60,7 @@ export class Player extends EventTarget {
     a.addEventListener('ended', () => this.songEnded());
     a.addEventListener('volumechange', () => { this.savePrefs(); this.changed('volume'); });
     a.addEventListener('error', () => {
-      if (!this.current) return;
+      if (!this.current || this.stopped) return;
       this.isBuffering = false;
       this.error = "Couldn't play this song.";
       this.changed('state');
@@ -76,7 +78,8 @@ export class Player extends EventTarget {
   get upNext() { return this.items.slice(this.index + 1); }
   get hasQueue() { return this.index >= 0 && this.items.length > 0; }
   get isPlaying() { return !this.audio.paused; }
-  get currentTime() { return this.audio.currentTime || 0; }
+  /** Where the song is, or where it will start once it has loaded. */
+  get currentTime() { return this.pendingSeek ?? (this.audio.currentTime || 0); }
   get duration() {
     const d = this.audio.duration;
     return Number.isFinite(d) && d > 0 ? d : (this.current?.duration || 0);
@@ -107,8 +110,9 @@ export class Player extends EventTarget {
 
   playNext(songs) {
     if (!this.hasQueue) return this.play(songs);
-    this.items.splice(this.index + 1, 0, ...songs.map(s => item(s)));
-    this.original = null;
+    const added = songs.map(s => item(s));
+    this.items.splice(this.index + 1, 0, ...added);
+    this.original?.splice(this.original.indexOf(this.currentItem) + 1, 0, ...added);
     this.changed('queue');
     this.saveQueue();
   }
@@ -118,8 +122,9 @@ export class Player extends EventTarget {
     // Before any songs Keep Playing added, so yours play first.
     let at = this.items.length;
     while (at > this.index + 1 && this.items[at - 1].auto) at--;
-    this.items.splice(at, 0, ...songs.map(s => item(s)));
-    this.original = null;
+    const added = songs.map(s => item(s));
+    this.items.splice(at, 0, ...added);
+    this.original?.push(...added);
     this.changed('queue');
     this.saveQueue();
   }
@@ -131,6 +136,7 @@ export class Player extends EventTarget {
     this.error = null;
     this.scrobbled = false;
     this.nowPlayingSent = false;
+    this.rememberedAt = null;
     this.pendingSeek = resumeAt && resumeAt > 3 ? resumeAt : null;
     this.audio.src = this.session.streamURL(song.id, this.maxBitRate);
     this.isBuffering = autoplay;
@@ -157,7 +163,8 @@ export class Player extends EventTarget {
 
   resume() {
     if (!this.hasQueue) return;
-    if (!this.audio.src) return this.load_(this.index);
+    // After an error (the connection dropped, say) the song has to be loaded again.
+    if (!this.audio.src || this.audio.error) return this.load_(this.index, { resumeAt: this.currentTime });
     this.audio.play().catch(error => this.playFailed(error));
   }
 
@@ -172,17 +179,15 @@ export class Player extends EventTarget {
 
   previous() {
     if (!this.hasQueue) return;
-    if (this.audio.currentTime > 3 || this.index === 0) {
-      this.audio.currentTime = 0;
-      this.changed('time');
-      return;
-    }
+    if (this.currentTime > 3 || this.index === 0) return this.seek(0);
     this.load_(this.index - 1);
   }
 
   seek(seconds) {
     if (!this.hasQueue) return;
-    this.audio.currentTime = Math.max(0, Math.min(seconds, this.duration || seconds));
+    const to = Math.max(0, Math.min(seconds, this.duration || seconds));
+    // Not loaded yet (a queue restored from last time): start there instead.
+    if (this.audio.readyState === 0) this.pendingSeek = to; else this.audio.currentTime = to;
     this.changed('time');
   }
 
@@ -196,7 +201,7 @@ export class Player extends EventTarget {
     const current = this.currentItem;
     this.items = this.items.filter(i => i === current || !ids.has(i.id));
     this.index = this.items.indexOf(current);
-    this.original = null;
+    if (this.original) this.original = this.original.filter(i => i === current || !ids.has(i.id));
     this.changed('queue');
     this.saveQueue();
   }
@@ -215,6 +220,7 @@ export class Player extends EventTarget {
 
   clearUpNext() {
     this.items = this.items.slice(0, this.index + 1);
+    if (this.original) { const kept = new Set(this.items); this.original = this.original.filter(i => kept.has(i)); }
     this.changed('queue');
     this.saveQueue();
   }
@@ -259,8 +265,18 @@ export class Player extends EventTarget {
   }
 
   songEnded() {
-    this.sendScrobble(true);
+    this.sendScrobble();
+    if (this.stopAfterSong) {
+      // Asleep: line up the next song, but don't play it.
+      this.stopAfterSong = false;
+      this.changed('slept');
+      if (this.repeatMode !== 'one' && this.index + 1 < this.items.length) this.load_(this.index + 1, { autoplay: false });
+      else this.changed('state');
+      return;
+    }
     if (this.repeatMode === 'one') {
+      this.scrobbled = false;
+      this.nowPlayingSent = false;
       this.audio.currentTime = 0;
       this.audio.play().catch(error => this.playFailed(error));
       return;
@@ -274,7 +290,15 @@ export class Player extends EventTarget {
   }
 
   /** Keep Playing: when the queue runs out, add more music like it. */
-  async extendQueue() {
+  extendQueue() {
+    // One at a time: pressing Next twice mustn't add songs twice and skip one.
+    if (this.extending?.item === this.currentItem) return new Promise(() => {});
+    const extending = { item: this.currentItem };
+    this.extending = extending;
+    return this.findMoreSongs(extending.item).finally(() => { if (this.extending === extending) this.extending = null; });
+  }
+
+  async findMoreSongs(from) {
     if (!this.keepPlaying || !this.current) return false;
     const played = new Set(this.items.map(i => i.song.id));
     let songs = await this.session.getSimilarSongs(this.current.id, 30);
@@ -289,8 +313,11 @@ export class Player extends EventTarget {
       if (!played.has(song.id)) { played.add(song.id); fresh.push(song); }
       if (fresh.length >= 20) break;
     }
-    if (!fresh.length) return false;
-    this.items.push(...fresh.map(s => item(s, true)));
+    // Something else was played or queued while the server was looking.
+    if (!fresh.length || this.currentItem !== from || this.index + 1 < this.items.length) return false;
+    const added = fresh.map(s => item(s, true));
+    this.items.push(...added);
+    this.original?.push(...added);
     this.changed('queue');
     return true;
   }
@@ -307,9 +334,10 @@ export class Player extends EventTarget {
     const length = this.duration;
     // As other players do: half the song, or four minutes, whichever comes first.
     if (!this.scrobbled && length > 30 && (this.audio.currentTime >= length / 2 || this.audio.currentTime >= 240)) {
-      this.sendScrobble(true);
+      this.sendScrobble();
     }
-    if (Math.floor(this.audio.currentTime) % 10 === 0) this.remember();
+    const tens = Math.floor(this.audio.currentTime / 10);
+    if (tens !== this.rememberedAt) { this.rememberedAt = tens; this.remember(); }
     this.changed('time');
     this.updatePositionState();
   }
@@ -323,12 +351,13 @@ export class Player extends EventTarget {
   // ── Jump Back In ────────────────────────────────────────
 
   remember() {
+    if (this.stopped) return;
     const song = this.current;
     const source = this.source;
     if (!song || !source || !source.id) return;
     const entry = {
       kind: source.kind, id: source.id, title: source.title, coverArt: source.coverArt || song.coverArt,
-      songID: song.id, songTitle: song.title, position: this.audio.currentTime || 0,
+      songID: song.id, songTitle: song.title, position: this.currentTime,
       songDuration: this.duration || song.duration || 0, at: Date.now(),
     };
     this.recents = [entry, ...this.recents.filter(r => !(r.kind === entry.kind && r.id === entry.id))].slice(0, 20);
@@ -358,14 +387,22 @@ export class Player extends EventTarget {
   }
 
   saveQueue() {
+    if (this.stopped) return;
     if (!this.hasQueue) { this.store('queue', null); return; }
     // Up to 500 songs around the current one, so a huge queue doesn't fill the storage.
     const start = Math.max(0, this.index - 100);
     const kept = this.items.slice(start, start + 500);
     this.store('queue', {
       songs: kept.map(i => i.song), auto: kept.map(i => i.auto), index: this.index - start,
-      position: this.audio.currentTime || 0, source: this.source, isShuffled: this.isShuffled,
+      position: this.currentTime, source: this.source, isShuffled: this.isShuffled,
+      original: this.original && kept.length === this.items.length ? this.savedOrder(kept) : null,
     });
+  }
+
+  /** The order before shuffling, as positions in the saved queue. */
+  savedOrder(kept) {
+    const at = new Map(kept.map((i, n) => [i, n]));
+    return this.original.map(i => at.get(i)).filter(n => n !== undefined);
   }
 
   restoreQueue() {
@@ -374,6 +411,7 @@ export class Player extends EventTarget {
     this.items = saved.songs.map((s, i) => item(s, !!(saved.auto && saved.auto[i])));
     this.source = saved.source || null;
     this.isShuffled = !!saved.isShuffled;
+    if (Array.isArray(saved.original)) this.original = saved.original.map(n => this.items[n]).filter(Boolean);
     this.index = Math.min(Math.max(saved.index || 0, 0), this.items.length - 1);
     // Ready to carry on, but waiting for a click: browsers don't let pages start sound alone.
     this.pendingSeek = saved.position || null;
@@ -382,7 +420,11 @@ export class Player extends EventTarget {
     this.updateMediaSession();
   }
 
+  /** Signing out: keep the place, then let go of the audio. */
   stop() {
+    this.remember();
+    this.saveQueue();
+    this.stopped = true;
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.audio.load();

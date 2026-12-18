@@ -3,6 +3,7 @@
 // the Up Next / Lyrics panel, full-window Now Playing, and every click and key.
 
 import { AuthMethods, config, normaliseServerURL, Session } from './api.js';
+import { christmasAvailable, christmasIsOn, santaHat, setChristmas, startChristmas, applyChristmas } from './festive.js';
 import { icon, icons } from './icons.js';
 import { MixService } from './mixes.js';
 import { Player } from './player.js';
@@ -30,6 +31,19 @@ const SECTIONS = [
 
 // ── Sign in ───────────────────────────────────────────────
 
+/** "audio.soam.uk" or "https://audio.soam.uk" -> a link and its host; null if it isn't a web address. */
+function webLink(text) {
+  const value = (text || '').trim();
+  if (!value) return null;
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
+    return /^https?:$/.test(url.protocol) ? url : null;
+  } catch { return null; }
+}
+const website = webLink(config.websiteUrl);
+const testflight = webLink(config.testflightUrl);
+const sourceCode = webLink(config.sourceUrl)?.href || '/LICENSE';
+
 function showSignIn(error = '') {
   document.title = 'SoAm Audio';
   const proxied = config.proxied;
@@ -37,7 +51,7 @@ function showSignIn(error = '') {
   root.innerHTML = `<div class="sign-in">
     <div class="sign-in-appearance">${appearanceButtons()}</div>
     <div class="sign-in-intro">
-      <img class="sign-in-icon" src="/assets/img/icon-512.png" alt="" width="96" height="96">
+      <div class="sign-in-logo"><img class="sign-in-icon" src="/assets/img/icon-512.png" alt="" width="96" height="96">${santaHat}</div>
       <h1>SoAm Audio</h1>
       <p>Your own music library in your browser, streamed from Navidrome or any Subsonic-compatible server.</p>
       ${proxied && serverName ? `<div class="server-chip">${icon('server')}<span>${esc(serverName)}</span></div>` : ''}
@@ -60,7 +74,7 @@ function showSignIn(error = '') {
       <div class="form-actions"><button class="button prominent" type="submit">${proxied ? 'Sign In' : 'Connect'}</button></div>
     </form>
     ${aboutCard()}
-    <p class="legal">Free software under the <a href="${esc(config.sourceUrl || '/LICENSE')}" target="_blank" rel="noopener">GNU AGPL v3</a>${config.version ? ` · ${esc(config.version)}` : ''}</p>
+    <p class="legal">Free software under the <a href="${esc(sourceCode)}" target="_blank" rel="noopener">GNU AGPL v3</a>${config.version ? ` · ${esc(config.version)}` : ''}</p>
   </div>`;
 
   const form = root.querySelector('form');
@@ -110,15 +124,15 @@ function showSignIn(error = '') {
 
 /** Bottom right of the sign-in page: the SoAm Audio apps and website. */
 function aboutCard() {
-  if (!config.websiteUrl && !config.testflightUrl) return '';
+  if (!website && !testflight) return '';
   return `<aside class="about-card">
     <img src="/assets/img/icon-512.png" alt="" width="40" height="40">
     <div class="about-text">
       <div class="about-title">SoAm Audio</div>
       <div class="about-sub">Also on iPhone, iPad, CarPlay and Apple TV</div>
       <div class="about-links">
-        ${config.websiteUrl ? `<a href="${esc(config.websiteUrl)}" target="_blank" rel="noopener">${esc(new URL(config.websiteUrl).host)}</a>` : ''}
-        ${config.testflightUrl ? `<a class="about-beta" href="${esc(config.testflightUrl)}" target="_blank" rel="noopener">Join the TestFlight Beta</a>` : ''}
+        ${website ? `<a href="${esc(website.href)}" target="_blank" rel="noopener">${esc(website.host)}</a>` : ''}
+        ${testflight ? `<a class="about-beta" href="${esc(testflight.href)}" target="_blank" rel="noopener">Join the TestFlight Beta</a>` : ''}
       </div>
     </div>
   </aside>`;
@@ -159,9 +173,11 @@ function updateThemeColor() {
 updateThemeColor();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateThemeColor);
 
-function signOut() {
+/** Starts the page afresh, so nothing from the last session is left running. */
+function signOut(message) {
   app.player?.stop();
   Session.forget();
+  if (message) sessionStorage.setItem('soam.signInError', message);
   location.hash = '';
   location.reload();
 }
@@ -186,12 +202,16 @@ function start(session) {
   document.title = 'SoAm Audio';
   buildShell();
   app.player.addEventListener('change', event => playerChanged(event.detail));
-  app.mixes.addEventListener('change', () => ui.view?.redrawMixes?.(page()));
+  app.mixes.addEventListener('change', () => ui.view?.redrawMixes?.(page(), setTitle));
   window.addEventListener('hashchange', route);
   route();
   app.mixes.loadIfNeeded();
+  // Left open overnight: make the new day's mixes.
+  const newDay = () => { if (document.hidden) return; applyChristmas(); app.mixes.loadIfNeeded(); };
+  document.addEventListener('visibilitychange', newDay);
+  setInterval(newDay, 10 * 60_000);
   // Check the saved sign-in still works; if the password changed, ask again.
-  session.ping().catch(error => { if ([40, 41, 44].includes(error.code)) { Session.forget(); app.player.stop(); showSignIn(error.message); } });
+  session.ping().catch(error => { if ([40, 41, 44].includes(error.code)) signOut(error.message); });
 }
 
 function buildShell() {
@@ -216,6 +236,7 @@ function buildShell() {
         </div>
         <h1 class="toolbar-title"></h1>
         <div class="toolbar-items"></div>
+        <div class="fairy-lights" aria-hidden="true"></div>
       </header>
       <div class="page" id="page" tabindex="-1"></div>
       <div class="player-bar">${playerBarHTML()}</div>
@@ -230,7 +251,10 @@ function buildShell() {
     clearTimeout(debounce);
     debounce = setTimeout(() => {
       const q = search.value.trim();
-      if (q) location.hash = `#/search/${encodeURIComponent(q)}`;
+      const hash = `#/search/${encodeURIComponent(q)}`;
+      // One search is one step back, not one for every pause in typing.
+      if (q && location.hash.startsWith('#/search/')) { if (location.hash !== hash) location.replace(hash); }
+      else if (q) location.hash = hash;
       else if (location.hash.startsWith('#/search/')) location.hash = `#/${lastSection}`;
     }, 250);
   });
@@ -249,7 +273,8 @@ let lastSection = sessionStorage.getItem('soam.section') || 'home';
 
 function viewFor(hash) {
   const [name, ...rest] = hash.replace(/^#\/?/, '').split('/');
-  const arg = decodeURIComponent(rest.join('/'));
+  let arg = rest.join('/');
+  try { arg = decodeURIComponent(arg); } catch { /* a stray % in the address: use it as it is */ }
   switch (name) {
     case '': case 'home': return { section: 'home', view: homeView() };
     case 'mixes': return { section: 'mixes', view: mixesView() };
@@ -329,7 +354,7 @@ const scrubberHTML = () => `<div class="scrubber">
   <span class="time total">0:00</span>
 </div>`;
 
-let scrubbing = false;
+let scrubbing = null;  // the slider being dragged (Safari doesn't focus it, so focus can't tell)
 
 function updatePlayerBar() {
   const p = app.player;
@@ -349,7 +374,9 @@ function updatePlayerBar() {
   const status = bar.querySelector('.pb-status');
   status.innerHTML = p.isBuffering && song ? '<span class="spinner small"></span>'
     : p.error ? `<span class="warn" title="${esc(p.error)}">${icon('warning')}</span>` : '';
-  bar.querySelector('.volume-slider').value = p.audio.volume;
+  const volume = bar.querySelector('.volume-slider');
+  volume.value = p.audio.volume;
+  volume.style.setProperty('--fill', `${p.audio.volume * 100}%`);
   bar.querySelector('.volume .icon').innerHTML = icons[p.audio.volume === 0 || p.audio.muted ? 'volumeOff' : 'volume'];
   bar.querySelectorAll('[data-action="panel"]').forEach(b => {
     const on = ui.panel === b.dataset.panel;
@@ -386,7 +413,7 @@ function updateTime() {
     const seek = s.querySelector('.seek');
     seek.max = Math.max(duration, 1);
     seek.disabled = !p.hasQueue;
-    if (!(scrubbing && seek === document.activeElement)) {
+    if (seek !== scrubbing) {
       seek.value = p.currentTime;
       s.querySelector('.elapsed').textContent = format.playbackTime(p.currentTime);
     }
@@ -399,6 +426,7 @@ function updateTime() {
 function playerChanged(what) {
   if (what === 'time') return updateTime();
   if (what === 'recents') return;
+  if (what === 'slept') { ui.sleepTimer = null; return updateNowPlayingExtras(); }
   updatePlayerBar();
   markCurrentSong();
   if (what === 'song' || what === 'queue') {
@@ -471,7 +499,8 @@ async function renderLyrics(container, stage) {
     container.innerHTML = `${title}<div class="state compact"><div class="spinner small"></div></div>`;
     const songID = song.id;
     const lyrics = await app.session.getLyrics(song);
-    if (app.player.current?.id !== songID) return;
+    if (app.player.current?.id !== songID || !container.isConnected) return;
+    if (!stage && ui.panel !== 'lyrics') return;  // switched to Up Next meanwhile
     ui.lyrics = { songID, ...(lyrics || { lines: null }) };
   }
   const l = ui.lyrics;
@@ -571,8 +600,9 @@ function updateNowPlayingExtras() {
 function setSleepTimer(option) {
   clearTimeout(ui.sleepTimer?.timeout);
   ui.sleepTimer = null;
+  app.player.stopAfterSong = option === 'end';
   if (option === 'end') {
-    ui.sleepTimer = { endOfSong: true, songID: app.player.current?.id };
+    ui.sleepTimer = { endOfSong: true };
   } else if (option) {
     ui.sleepTimer = { until: Date.now() + option * 60000, timeout: setTimeout(() => { app.player.pause(); ui.sleepTimer = null; updateNowPlayingExtras(); }, option * 60000) };
   }
@@ -659,7 +689,9 @@ async function resume(kind, id) {
       songs = pl.entry;
       source = { kind, id, title: pl.name, coverArt: pl.coverArt || songs[0]?.coverArt };
     } else {
-      const mix = app.mixes.find(id);
+      await app.mixes.loadIfNeeded();  // today's mixes may still be on their way
+      const artist = id.startsWith('radio-') ? entry.title.replace(/ Radio$/, '') : null;
+      const mix = app.mixes.find(id) || (artist && await app.mixes.artistRadio(artist));
       songs = mix?.songs || [];
       source = { kind, id, title: entry.title, coverArt: entry.coverArt };
     }
@@ -682,7 +714,18 @@ async function resume(kind, id) {
   }
 }
 
+const stillOn = token => () => token === ui.routeToken;
+
+function toggleChristmas() {
+  setChristmas(!christmasIsOn());
+  ui.view?.redrawMixes?.(page(), setTitle);
+}
+
 const actions = {
+  'play-christmas': () => {
+    const mix = app.mixes.christmas;
+    if (mix) app.player.play(mix.songs, { source: { kind: 'mix', id: mix.id, title: mix.title, coverArt: mix.songs[0]?.coverArt } });
+  },
   theme: el => setTheme(el.dataset.theme),
   'toggle-sidebar': () => document.querySelector('.window').classList.toggle('show-sidebar'),
   back: () => history.back(),
@@ -693,18 +736,19 @@ const actions = {
     { label: app.session.username ? `Signed in as ${app.session.username}` : 'Signed in with an API key', run() {}, disabled: true },
     '-',
     { label: 'Streaming Quality…', run: showSettings },
-    ...(config.websiteUrl || config.testflightUrl ? ['-'] : []),
-    ...(config.websiteUrl ? [{ label: 'SoAm Audio Website…', run: () => window.open(config.websiteUrl, '_blank', 'noopener') }] : []),
-    ...(config.testflightUrl ? [{ label: 'Get the Apps on TestFlight…', run: () => window.open(config.testflightUrl, '_blank', 'noopener') }] : []),
+    ...(christmasAvailable() ? [{ label: christmasIsOn() ? 'Take Down the Christmas Decorations' : 'Put Up the Christmas Decorations', run: toggleChristmas }] : []),
+    ...(website || testflight ? ['-'] : []),
+    ...(website ? [{ label: 'SoAm Audio Website…', run: () => window.open(website.href, '_blank', 'noopener') }] : []),
+    ...(testflight ? [{ label: 'Get the Apps on TestFlight…', run: () => window.open(testflight.href, '_blank', 'noopener') }] : []),
     '-',
-    { label: 'Source Code (AGPL-3.0)…', run: () => window.open(config.sourceUrl || '/LICENSE', '_blank', 'noopener') },
-    { label: 'Sign Out', run: signOut },
+    { label: 'Source Code (AGPL-3.0)…', run: () => window.open(sourceCode, '_blank', 'noopener') },
+    { label: 'Sign Out', run: () => signOut() },
   ]),
   love: el => {
     const kind = el.dataset.kind;
     const id = el.dataset.id;
-    const item = findItem(kind, id);
-    app.favourites.toggle(kind, item);
+    // What the heart shows is what's being changed (only songs have their details to hand).
+    app.favourites.toggle(kind, { ...findItem(kind, id), starred: el.classList.contains('on') });
   },
   'shelf-scroll': el => {
     const scroller = el.closest('.shelf').querySelector('.shelf-scroller');
@@ -739,8 +783,8 @@ const actions = {
   },
   pause: () => app.player.pause(),
   resume: el => resume(el.dataset.kind, el.dataset.id),
-  'quick-picks': el => { el.disabled = true; ui.view.refreshQuickPicks?.(page()); },
-  rediscover: el => { el.disabled = true; ui.view.shuffleRediscover?.(page()); },
+  'quick-picks': el => { el.disabled = true; ui.view.refreshQuickPicks?.(page(), stillOn(ui.routeToken)); },
+  rediscover: el => { el.disabled = true; ui.view.shuffleRediscover?.(page(), stillOn(ui.routeToken)); },
   'artist-shuffle': el => ui.view.shuffle?.(el),
   'artist-radio': el => ui.view.radio?.(el),
   'jump-letter': (el, event) => {
@@ -756,6 +800,10 @@ const actions = {
     localStorage.setItem('soam.np.side', ui.npSide);
     localStorage.setItem('soam.np.showsSide', ui.npShowsSide);
     renderNowPlaying();
+    const body = document.querySelector('.np-body');
+    if (ui.npShowsSide && getComputedStyle(body).flexDirection === 'column') {
+      body.scrollTo({ top: body.querySelector('.np-side').offsetTop - 60, behavior: 'smooth' });
+    }
   },
   'sleep-menu': el => menuFrom(el, [
     ...[15, 30, 45, 60].map(min => ({ label: `${min} Minutes`, run: () => setSleepTimer(min) })),
@@ -788,16 +836,14 @@ function findItem(kind, id) {
   return { id, starred: false };
 }
 
-// Sleep timer: stop at the end of the song.
-function watchEndOfSong() {
-  app.player?.audio.addEventListener('ended', () => {
-    if (ui.sleepTimer?.endOfSong) { setTimeout(() => app.player.pause(), 0); ui.sleepTimer = null; updateNowPlayingExtras(); }
-  });
-}
-const startWatching = setInterval(() => { if (app.player) { watchEndOfSong(); clearInterval(startWatching); } }, 200);
-
 document.addEventListener('click', event => {
   if (menuIsOpen() && !event.target.closest('.menu')) closeMenu();
+  // On a phone the sidebar covers the page: a tap beside it puts it away.
+  const shell = document.querySelector('.window.show-sidebar');
+  if (shell && !event.target.closest('.sidebar, .sidebar-toggle')) return shell.classList.remove('show-sidebar');
+  // A link in Now Playing to the page already underneath: just go back to it.
+  const link = event.target.closest('.now-playing a[href^="#"]');
+  if (link && link.hash === location.hash) { event.preventDefault(); return setNowPlaying(false); }
   const el = event.target.closest('[data-action]');
   if (el && !el.disabled && actions[el.dataset.action]) {
     if (el.tagName === 'A') event.preventDefault();
@@ -805,6 +851,14 @@ document.addEventListener('click', event => {
     return;
   }
   const row = event.target.closest('.track');
+  // Touch screens have no double-click: one tap plays.
+  if (touchOnly.matches) {
+    const queued = event.target.closest('.queue-row:not(.current-song)');
+    if (row && row.dataset.song === app.player.current?.id) app.player.togglePlayPause();
+    else if (row) playRow(row);
+    if (queued) app.player.jump(Number(queued.dataset.item));
+    return;
+  }
   if (row) {
     if (event.metaKey || event.ctrlKey) row.classList.toggle('selected');
     else if (event.shiftKey) extendSelection(row);
@@ -817,6 +871,13 @@ document.addEventListener('click', event => {
   document.querySelectorAll('.queue-row.selected').forEach(r => r !== queueRow && r.classList.remove('selected'));
   queueRow?.classList.add('selected');
 });
+
+const touchOnly = matchMedia('(hover: none) and (pointer: coarse)');
+
+function playRow(row) {
+  const { songs, source } = songsFrom(row);
+  app.player.play(songs, { startAt: Number(row.dataset.index), source });
+}
 
 let anchorRow = null;
 function selectRow(row) {
@@ -836,11 +897,8 @@ function extendSelection(row) {
 document.addEventListener('dblclick', event => {
   if (event.target.closest('button, a, input')) return;
   const row = event.target.closest('.track');
-  if (row) {
-    const { songs, source } = songsFrom(row);
-    app.player.play(songs, { startAt: Number(row.dataset.index), source });
-    return;
-  }
+  if (touchOnly.matches) return;  // the first tap already played it
+  if (row) return playRow(row);
   const queueRow = event.target.closest('.queue-row:not(.current-song)');
   if (queueRow) app.player.jump(Number(queueRow.dataset.item));
 });
@@ -887,7 +945,7 @@ document.addEventListener('change', event => {
 document.addEventListener('input', event => {
   const t = event.target;
   if (t.matches('.seek')) {
-    scrubbing = true;
+    scrubbing = t;
     const s = t.closest('.scrubber');
     s.querySelector('.elapsed').textContent = format.playbackTime(Number(t.value));
     t.style.setProperty('--fill', `${(Number(t.value) / Number(t.max)) * 100}%`);
@@ -901,7 +959,7 @@ document.addEventListener('input', event => {
 document.addEventListener('change', event => {
   if (event.target.matches('.seek')) {
     app.player.seek(Number(event.target.value));
-    scrubbing = false;
+    scrubbing = null;
     event.target.blur();
   }
 });
@@ -971,10 +1029,10 @@ document.addEventListener('keydown', event => {
     event.preventDefault(); app.player.next();
   } else if (mod && event.key === 'ArrowLeft') {
     event.preventDefault(); app.player.previous();
-  } else if (event.key === 'Enter' && event.target.closest('.track')) {
-    const row = event.target.closest('.track');
-    const { songs, source } = songsFrom(row);
-    app.player.play(songs, { startAt: Number(row.dataset.index), source });
+  } else if (event.key === 'Enter' && event.target.matches('.track')) {
+    playRow(event.target);  // (not from a button in the row, which Enter presses)
+  } else if (event.key === 'Enter' && event.target.matches('.queue-row:not(.current-song)')) {
+    app.player.jump(Number(event.target.dataset.item));
   } else if ((event.key === 'Delete' || event.key === 'Backspace') && event.target.closest('.queue-row')) {
     const ids = [...document.querySelectorAll('.queue-row.selected')].map(r => Number(r.dataset.item));
     if (ids.length) app.player.removeItems(ids);
@@ -1007,5 +1065,10 @@ function showSettings() {
 
 // ── Start (last, so everything above is defined) ──────────
 
+startChristmas();
 const saved = Session.restore();
-if (saved) start(saved); else showSignIn();
+if (saved) start(saved);
+else {
+  showSignIn(sessionStorage.getItem('soam.signInError') || '');
+  sessionStorage.removeItem('soam.signInError');
+}

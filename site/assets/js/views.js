@@ -2,6 +2,7 @@
 // The pages: Home, Made for You, the library sections, album / artist / playlist / mix
 // pages and search. Each is { title, toolbar, render(root, isCurrent) }.
 
+import { christmasBanner, christmasIsOn } from './festive.js';
 import { icon } from './icons.js';
 import {
   albumCard, app, artwork, coverCard, esc, failed, format, heartButton, loading, markCurrentSong, mixCard,
@@ -42,14 +43,20 @@ export function homeView() {
     redrawMixes(root) {
       const slot = root.querySelector('[data-slot="mixes"]');
       if (slot) slot.innerHTML = mixShelf();
+      const banner = root.querySelector('[data-slot="christmas"]');
+      if (banner) banner.innerHTML = festiveBanner();
     },
-    async refreshQuickPicks(root) {
+    async refreshQuickPicks(root, isShown) {
       const songs = await app.session.getRandomSongs(18).catch(() => null);
-      if (songs?.length) { shelves.quickPicks = songs; draw(root); }
+      if (!isShown()) return;
+      if (songs?.length) shelves.quickPicks = songs; else toast("Couldn't get new picks.");
+      draw(root);
     },
-    async shuffleRediscover(root) {
+    async shuffleRediscover(root, isShown) {
       const albums = await app.session.getAlbumList('random', 20).catch(() => null);
-      if (albums?.length) { shelves.rediscover = albums; draw(root); }
+      if (!isShown()) return;
+      if (albums?.length) shelves.rediscover = albums; else toast("Couldn't get new albums.");
+      draw(root);
     },
   };
 
@@ -63,6 +70,7 @@ export function homeView() {
     }
     const albumShelf = (title, albums) => (albums.length ? shelf({ title, body: albums.map(a => albumCard(a)).join('') }) : '');
     root.innerHTML = `<div class="home">
+      <div data-slot="christmas">${festiveBanner()}</div>
       ${recents.length ? shelf({ title: 'Jump Back In', body: recents.slice(0, 10).map(resumeCard).join('') }) : ''}
       <div data-slot="mixes">${mixShelf()}</div>
       ${shelves.quickPicks.length ? quickPicks(shelves.quickPicks) : ''}
@@ -76,6 +84,12 @@ export function homeView() {
     root.scrollTop = scroll;
     markCurrentSong();
   }
+}
+
+function festiveBanner() {
+  if (!christmasIsOn()) return '';
+  const m = app.mixes;
+  return christmasBanner({ mix: m.christmas, loading: m.state === 'loading' || m.state === 'idle', esc, icon });
 }
 
 function mixShelf() {
@@ -151,6 +165,7 @@ export function albumsView({ title, fixedSort = null }) {
   let reachedEnd = false;
   let loadingMore = false;
   let observer = null;
+  let generation = 0;  // goes up with each new sort or refresh, so older pages are dropped
   const sort = () => fixedSort || chosen();
 
   const toolbar = (fixedSort ? '' : `<label class="sort-picker"><span class="visually-hidden">Sort By</span>
@@ -162,15 +177,21 @@ export function albumsView({ title, fixedSort = null }) {
     title,
     toolbar,
     async render(root, isCurrent) {
+      const mine = ++generation;
+      const isLatest = () => isCurrent() && mine === generation;
+      observer?.disconnect();
       root.innerHTML = loading();
       reachedEnd = false;
+      loadingMore = false;
+      let first;
       try {
-        albums = await app.session.getAlbumList(sort(), pageSize, 0);
+        first = await app.session.getAlbumList(sort(), pageSize, 0);
       } catch (error) {
-        if (isCurrent()) root.innerHTML = failed(error);
+        if (isLatest()) root.innerHTML = failed(error);
         return;
       }
-      if (!isCurrent()) return;
+      if (!isLatest()) return;
+      albums = first;
       reachedEnd = albums.length < pageSize || sort() === 'random';
       if (!albums.length) {
         const starred = sort() === 'starred';
@@ -179,33 +200,37 @@ export function albumsView({ title, fixedSort = null }) {
         return;
       }
       root.innerHTML = `<div class="${GUTTER_GRID}">${albums.map(a => albumCard(a)).join('')}</div><div class="sentinel"></div>`;
-      observer?.disconnect();
       observer = new IntersectionObserver(entries => {
-        if (entries.some(e => e.isIntersecting)) loadMore(root, isCurrent);
+        if (entries.some(e => e.isIntersecting)) loadMore(root, isLatest);
       }, { root, rootMargin: '600px' });
       observer.observe(root.querySelector('.sentinel'));
     },
     leave() { observer?.disconnect(); },
   };
 
-  async function loadMore(root, isCurrent) {
+  async function loadMore(root, isLatest) {
     if (loadingMore || reachedEnd) return;
     loadingMore = true;
     root.querySelector('.sentinel').innerHTML = '<div class="spinner small"></div>';
     try {
       const next = await app.session.getAlbumList(sort(), pageSize, albums.length);
-      if (!isCurrent()) return;
-      if (next.length < pageSize) reachedEnd = true;
+      if (!isLatest()) return;
       const known = new Set(albums.map(a => a.id));
       const fresh = next.filter(a => !known.has(a.id));
+      if (next.length < pageSize || !fresh.length) reachedEnd = true;
       albums.push(...fresh);
       root.querySelector('.grid').insertAdjacentHTML('beforeend', fresh.map(a => albumCard(a)).join(''));
+      // Look again: on a big screen the end may still be in view.
+      const sentinel = root.querySelector('.sentinel');
+      observer.unobserve(sentinel);
+      observer.observe(sentinel);
     } catch {
       // Scrolling back down tries again.
     } finally {
-      loadingMore = false;
-      const sentinel = root.querySelector('.sentinel');
-      if (sentinel) sentinel.innerHTML = '';
+      if (isLatest()) {
+        loadingMore = false;
+        root.querySelector('.sentinel').innerHTML = '';
+      }
     }
   }
 }
@@ -382,7 +407,7 @@ export function mixView(id) {
         { footer: [format.albumSummary(mix.songs), mix.kind === 'artistRadio' ? 'Made from your library.' : 'Made fresh every day from your library.'] });
       markCurrentSong();
     },
-    redrawMixes(root) { if (!root.querySelector('.collection')) this.render(root, () => true, { setTitle() {} }); },
+    redrawMixes(root, setTitle) { if (!root.querySelector('.collection')) this.render(root, () => true, { setTitle }); },
   };
 }
 

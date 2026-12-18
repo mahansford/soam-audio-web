@@ -11,7 +11,7 @@ const CLIENT = 'SoAmAudioWeb';
 const API_VERSION = '1.16.1';
 const STORE_KEY = 'soam.session';
 
-export const config = Object.assign({ proxied: false, serverName: '', sourceUrl: '', websiteUrl: '', testflightUrl: '', version: '' }, window.SOAM_CONFIG || {});
+export const config = Object.assign({ proxied: false, serverName: '', sourceUrl: '', websiteUrl: '', testflightUrl: '', christmas: 'auto', version: '' }, window.SOAM_CONFIG || {});
 
 export class SubsonicError extends Error {
   constructor(message, code) {
@@ -110,7 +110,7 @@ export class Session {
   url(endpoint, params = {}) {
     const query = new URLSearchParams({ ...this.authParams(), v: API_VERSION, c: CLIENT, f: 'json' });
     for (const [key, value] of Object.entries(params)) {
-      if (value === undefined || value === null || value === '') continue;
+      if (value === undefined || value === null) continue;  // ('' is kept: an empty search means everything)
       if (Array.isArray(value)) value.forEach(v => query.append(key, v));
       else query.set(key, value);
     }
@@ -233,7 +233,7 @@ export class Session {
       const list = (r.lyricsList && r.lyricsList.structuredLyrics) || [];
       const best = list.find(l => l.synced) || list[0];
       if (best && best.line && best.line.length) {
-        return { synced: !!best.synced, lines: best.line.map(l => ({ start: (l.start ?? 0) / 1000 + (best.offset || 0) / 1000, text: l.value || '' })) };
+        return { synced: !!best.synced, lines: best.line.map(l => ({ start: ((l.start ?? 0) - (best.offset || 0)) / 1000, text: l.value || '' })) };
       }
     } catch { /* not supported: try the older call */ }
     try {

@@ -27,7 +27,8 @@ export const format = {
     const total = songs.reduce((sum, s) => sum + (s.duration || 0), 0);
     const count = format.songCount(songs.length);
     if (!total) return count;
-    const h = Math.floor(total / 3600), m = Math.round((total % 3600) / 60);
+    const minutes = Math.round(total / 60);
+    const h = Math.floor(minutes / 60), m = minutes % 60;
     const parts = [];
     if (h) parts.push(h === 1 ? '1 hour' : `${h} hours`);
     if (m || !h) parts.push(m === 1 ? '1 minute' : `${m} minutes`);
@@ -117,7 +118,7 @@ export function mixCover(mix, { compact = false } = {}) {
   const longest = Math.max(...headline.split(/\s+/).map(w => w.length));
   const fit = Math.min(1, compact ? 6 / Math.max(headline.length, 1) : 7.5 / Math.max(longest, 1));
   return `<div class="mix-cover ${compact ? 'compact' : ''}" style="--hue:${hue};--fit:${fit.toFixed(3)}">
-    <div class="mix-symbol">${icon(mix.kind === 'heavyRotation' ? 'waveform' : mix.kind === 'favourites' ? 'heartFill' : mix.kind === 'artistRadio' ? 'radio' : mix.kind.startsWith('decade') ? 'clock' : 'sparkles')}</div>
+    <div class="mix-symbol">${icon(mix.kind === 'heavyRotation' ? 'waveform' : mix.kind === 'favourites' ? 'heartFill' : mix.kind === 'christmas' ? 'snowflake' : mix.kind === 'artistRadio' ? 'radio' : mix.kind.startsWith('decade') ? 'clock' : 'sparkles')}</div>
     ${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" ${fallback ? `data-fallback="${esc(fallback)}"` : ''}>` : ''}
     <div class="mix-shade"></div>
     <div class="mix-poster">
@@ -233,9 +234,9 @@ export function markCurrentSong() {
   document.querySelectorAll('.track.current, .queue-row.current-song').forEach(row => {
     if (row.dataset.song !== current) row.classList.remove('current', 'current-song');
   });
+  document.body.classList.toggle('is-playing', !!playing);
   if (!current) return;
   document.querySelectorAll(`.track[data-song="${CSS.escape(current)}"]`).forEach(row => row.classList.add('current'));
-  document.body.classList.toggle('is-playing', !!playing);
 }
 
 // ── States ────────────────────────────────────────────────

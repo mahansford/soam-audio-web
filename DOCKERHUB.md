@@ -29,6 +29,7 @@ unprivileged nginx container. No build step, no tracking, nothing loaded from ot
 - **Queue** with shuffle, repeat, drag to reorder and **Keep Playing**
 - **Synced lyrics**, full-window **Now Playing**, sleep timer, media keys
 - Light and dark appearance (automatic, or pick one); works on phones too
+- At Christmas: snow, fairy lights, a countdown and a Christmas Mix from your own library
 
 | | |
 |---|---|
@@ -83,6 +84,7 @@ server, so Navidrome doesn't need to be reachable from outside.
 | `WEBSITE_URL` | `https://audio.soam.uk` | The SoAm Audio website, linked from the sign-in page. Empty hides it. |
 | `TESTFLIGHT_URL` | the SoAm Audio beta | The apps' TestFlight link, shown on the sign-in page. Empty hides it. |
 | `SOURCE_URL` | this project on GitHub | Where your copy's source is (AGPL). Set it to your fork if you change the code. |
+| `CHRISTMAS` | `auto` | Decorations and a Christmas Mix: `auto` (1 December to 6 January), `on` or `off`. |
 
 - Port **8080** inside the container. Health check: `GET /healthz`.
 - Runs as an unprivileged user with a read-only filesystem: give it `--tmpfs /tmp`.

@@ -17,6 +17,7 @@ services:
       WEBSITE_URL: "https://audio.soam.uk"      # the SoAm Audio website; empty hides the link
       TESTFLIGHT_URL: "https://testflight.apple.com/join/PgDv5aXB"   # the apps' beta; empty hides the link
       SOURCE_URL: "https://github.com/mahansford/soam-audio-web"   # where your copy's source is (AGPL); change it if you run a fork
+      CHRISTMAS: "auto"   # decorations from 1 December to 6 January; "off" for never, "on" for all year
     read_only: true
     tmpfs:
       - /tmp

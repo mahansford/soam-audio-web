@@ -3,6 +3,9 @@
 // apps make them (decades, Heavy Rotation, Favourites, Discovery, Recently Added, genres).
 // Seeded by the date, so a day's mixes stay the same until tomorrow.
 
+import { christmasAvailable, christmasIsOn, isChristmasSong, sleepsUntilChristmas } from './festive.js';
+
+const MIXES_VERSION = 2;  // goes up when the mixes change, so kept ones are made again
 const MIX_SIZE = 40;
 const MAX_PER_ARTIST = 4;
 const DAY = 86_400_000;
@@ -115,6 +118,15 @@ export function makeDailyMixes(songs, day = new Date()) {
   const now = day.getTime();
   const mixes = [];
 
+  // In December, the Christmas songs (however they're tagged).
+  if (christmasAvailable(day)) {
+    const festive = songs.filter(isChristmasSong);
+    if (festive.length >= 5) {
+      mixes.push(mix('christmas', 'christmas', 'Christmas Mix', 'Christmas songs from your library',
+        sample(festive, seed + 2512n), { librarySize: festive.length }));
+    }
+  }
+
   // Decades, each with up to two genre sub-mixes ("80s Pop").
   const byDecade = new Map();
   for (const s of songs) {
@@ -175,13 +187,14 @@ export function artistRadio(artist, songs, day = new Date()) {
 
 // ── The poster covers ─────────────────────────────────────
 
-export function mixHue(m) { return Number(stableHash(m.id) % 360n); }
+export function mixHue(m) { return m.kind === 'christmas' ? 354 : Number(stableHash(m.id) % 360n); }
 
 export function mixHeadline(m) {
   switch (m.kind) {
     case 'decade': return decadeLabel(m.decade);
     case 'heavyRotation': return 'ON REPEAT';
     case 'favourites': return 'FAVOURITES';
+    case 'christmas': return 'CHRISTMAS';
     case 'discovery': return 'DISCOVERY';
     case 'recentlyAdded': return 'FRESH';
     case 'genre': return m.genre.toUpperCase();
@@ -196,6 +209,10 @@ export function mixKicker(m) {
     case 'decade': case 'decadeGenre': return 'DAILY DECADES';
     case 'heavyRotation': return 'HEAVY ROTATION';
     case 'discovery': return 'NEW TO YOU';
+    case 'christmas': {
+      const sleeps = sleepsUntilChristmas();
+      return sleeps === 0 ? 'MERRY CHRISTMAS' : sleeps === 1 ? 'CHRISTMAS EVE' : sleeps < 25 ? `${sleeps} SLEEPS TO GO` : 'TIS THE SEASON';
+    }
     case 'recentlyAdded': return 'RECENTLY ADDED';
     case 'genre': return 'GENRE MIX';
     case 'artistRadio': return m.artist.toUpperCase();
@@ -239,10 +256,11 @@ export class MixService extends EventTarget {
   }
 
   async loadIfNeeded() {
-    if (this.state === 'loading' || (this.state === 'loaded' && this.day === this.todayKey())) return;
+    if (this.state === 'loading') return this.refreshing;
+    if (this.state === 'loaded' && this.day === this.todayKey()) return;
     try {
       const saved = JSON.parse(localStorage.getItem(this.key) || 'null');
-      if (saved && saved.day === this.todayKey() && Array.isArray(saved.mixes)) {
+      if (saved && saved.day === this.todayKey() && saved.version === MIXES_VERSION && Array.isArray(saved.mixes)) {
         this.mixes = saved.mixes;
         this.day = saved.day;
         this.state = 'loaded';
@@ -253,7 +271,12 @@ export class MixService extends EventTarget {
     await this.refresh();
   }
 
-  async refresh() {
+  refresh() {
+    this.refreshing ??= this.makeMixes().finally(() => { this.refreshing = null; });
+    return this.refreshing;
+  }
+
+  async makeMixes() {
     this.state = 'loading';
     this.changed();
     try {
@@ -262,7 +285,7 @@ export class MixService extends EventTarget {
       this.day = this.todayKey();
       this.state = 'loaded';
       try {
-        localStorage.setItem(this.key, JSON.stringify({ day: this.day, mixes: this.mixes }));
+        localStorage.setItem(this.key, JSON.stringify({ day: this.day, version: MIXES_VERSION, mixes: this.mixes }));
       } catch { /* too big to keep: made again next time */ }
     } catch (error) {
       this.state = this.mixes.length ? 'loaded' : 'failed';
@@ -294,7 +317,12 @@ export class MixService extends EventTarget {
   }
 
   /** Themed mixes first, then the daily decades, as on iPhone. */
-  get ordered() { return this.mixes.filter(m => !m.isDaily).concat(this.mixes.filter(m => m.isDaily)); }
+  get ordered() {
+    const shown = this.mixes.filter(m => m.kind !== 'christmas' || christmasIsOn());
+    return shown.filter(m => !m.isDaily).concat(shown.filter(m => m.isDaily));
+  }
+
+  get christmas() { return this.mixes.find(m => m.kind === 'christmas') || null; }
 
   changed() { this.dispatchEvent(new Event('change')); }
 }

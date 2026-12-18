@@ -39,6 +39,33 @@ jobs:
       - uses: docker/setup-buildx-action@v3
         if: env.READY == 'true'
 
+      # Start the image and check it works before publishing it.
+      - name: Build for testing
+        if: env.READY == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: soam-test
+          cache-from: type=gha
+      - name: Test the container
+        if: env.READY == 'true'
+        run: |
+          docker run -d --name upstream --network bridge nginxinc/nginx-unprivileged:1.27-alpine
+          upstream=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' upstream)
+          docker run -d --name soam -p 8090:8080 --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
+            -e SERVER_URL="http://$upstream:8080" -e CHRISTMAS=off soam-test
+          trap 'docker logs soam' EXIT
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8090/healthz
+          curl -fsS http://localhost:8090/config.js | tee /dev/stderr | grep -q 'proxied: true'
+          curl -fsS http://localhost:8090/config.js | grep -q 'christmas: "off"'
+          curl -fsS http://localhost:8090/ | grep -q 'main.js?v='
+          for script in $(docker exec soam ls /usr/share/nginx/html/assets/js); do
+            curl -fsS -o /dev/null "http://localhost:8090/assets/js/$script"
+          done
+          # The stand-in server has no /rest/, so its own 404 shows requests are passed through.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8090/rest/ping)" = 404
+
       - uses: docker/login-action@v3
         if: env.READY == 'true'
         with:

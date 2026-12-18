@@ -89,6 +89,7 @@ SoAm Audio is also on **iPhone, iPad, CarPlay and Apple TV**: see
 
 **Looks**
 - Light and dark appearance: follows the system, or pick Light or Dark with the switch at the bottom of the sidebar (remembered in this browser)
+- At Christmas: snow, fairy lights, a countdown, and a Christmas Mix made from your library. Each person can take the decorations down in the server menu, and there's no snow if your system asks for reduced motion
 - Works in a narrow window and on phones (the sidebar slides in)
 
 ---
@@ -173,6 +174,7 @@ the container after changing them.
 | `WEBSITE_URL` | The SoAm Audio website, linked from the sign-in page and the server menu. Defaults to <https://audio.soam.uk>; empty hides it. |
 | `TESTFLIGHT_URL` | The SoAm Audio apps' TestFlight beta, linked from the sign-in page and the server menu. Defaults to the public beta link; empty hides it. |
 | `SOURCE_URL` | Where people can get the source of the copy you run. Linked from the sign-in page and the server menu. Defaults to this project on GitHub; if you run a modified copy, set it to your fork. See [Licence](#licence). |
+| `CHRISTMAS` | Christmas decorations and the Christmas Mix: `auto` (the default, 1 December to 6 January), `on` (all year) or `off`. |
 | `APP_VERSION` | Optional. The version shown on the sign-in page. |
 
 The container listens on port **8080** inside; map it to whatever you like outside.
