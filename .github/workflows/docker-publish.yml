@@ -52,7 +52,7 @@ jobs:
         if: env.READY == 'true'
         run: |
           docker run -d --name upstream --network bridge nginxinc/nginx-unprivileged:1.27-alpine
-          upstream=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' upstream)
+          upstream=$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' upstream)
           docker run -d --name soam -p 8090:8080 --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
             -e SERVER_URL="http://$upstream:8080" -e CHRISTMAS=off soam-test
           trap 'docker logs soam' EXIT
