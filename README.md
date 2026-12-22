@@ -70,13 +70,19 @@ SoAm Audio is also on **iPhone, iPad, CarPlay and Apple TV**: see
   (with genre sub-mixes like "80s Pop"), Heavy Rotation, Favourites, Discovery, Recently Added
   and your top genres. Seeded by the date, so a day's mixes stay the same until tomorrow.
 - **Albums** (sort by title, artist, recently added, recently played, most played or random,
-  loading more as you scroll), **Artists**, **Playlists**, **Recently Added**, **Favourites**
+  loading more as you scroll), **Artists**, **Songs**, **Genres**, **Recently Added**, and
+  **Favourites** with your loved songs, albums and artists
+- **Playlists**: make them, add songs, albums or the whole queue, drag to reorder, rename and
+  delete. Yours are listed in the sidebar
 - **Search** as you type, across artists, albums and songs
-- Album, artist, playlist and mix pages with the artwork, Play, Shuffle and Love
+- Album pages washed in the cover's colours, with more by the same artist
+- Artist pages with a biography, top songs and similar artists, when your server has them
 - **Artist Radio**: an artist and others in the same genres
 
 **Playing**
 - Queue with Play Next, Add to Queue, shuffle, repeat (all / one), and drag to reorder Up Next
+- **Gapless playback**: the next song is loaded early and starts as the last one ends (Safari
+  still leaves a short gap)
 - **Keep Playing**: when the queue ends, more music like it (similar songs from your server)
 - **Lyrics**: synced lyrics that follow the song (click a line to jump to it) when your
   server has them (OpenSubsonic `getLyricsBySongId`), plain lyrics otherwise
@@ -90,7 +96,7 @@ SoAm Audio is also on **iPhone, iPad, CarPlay and Apple TV**: see
 **Looks**
 - Light and dark appearance: follows the system, or pick Light or Dark with the switch at the bottom of the sidebar (remembered in this browser)
 - At Christmas: snow, fairy lights, a countdown, and a Christmas Mix made from your library. Each person can take the decorations down in the server menu, and there's no snow if your system asks for reduced motion
-- Works in a narrow window and on phones (the sidebar slides in)
+- Made for phones too: tabs along the bottom, big buttons, and Add to Home Screen
 
 ---
 
@@ -319,7 +325,7 @@ Media keys on your keyboard, headphones and the system's Now Playing controls wo
 
 Current Safari, Chrome, Edge and Firefox on macOS, Windows, Linux, iOS and Android. What a
 browser can play depends on the browser: FLAC and Opus play in all current ones; if some files
-don't, choose a streaming quality other than *Original* (server menu → Streaming Quality) and
+don't, choose a streaming quality other than *Original* (server menu → Playback Settings) and
 your server converts them to MP3.
 
 Browsers only start sound after you click something on the page, so a queue remembered from
@@ -373,10 +379,12 @@ assets for a long time otherwise.
 
 - `api.js`: the Subsonic / OpenSubsonic API and the signed-in session
 - `md5.js`: MD5 for the Subsonic token (browsers' Web Crypto has no MD5)
-- `player.js`: the queue, `<audio>`, Keep Playing, scrobbling, Jump Back In, media keys
+- `player.js`: the queue, two `<audio>` players for gapless, Keep Playing, scrobbling, Jump Back In, media keys
 - `mixes.js`: Made for You and Artist Radio, and the poster covers' wording
 - `views.js`: the pages
-- `ui.js`: shared pieces (artwork, cards, shelves, the track table, menus)
+- `playlists.js`: making, filling and changing playlists
+- `backdrop.js`: the wash of colour behind album pages and Now Playing
+- `ui.js`: shared pieces (artwork, cards, shelves, the track table, menus, sheets)
 - `main.js`: sign-in, the window, routing, the player bar, Up Next, Lyrics, Now Playing,
   clicks and keys
 - `icons.js`: the line icons, drawn for this project

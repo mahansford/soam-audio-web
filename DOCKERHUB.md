@@ -25,7 +25,9 @@ unprivileged nginx container. No build step, no tracking, nothing loaded from ot
 
 - **Home**: Jump Back In, Made for You, Quick Picks, Recently Played and Added, Most Played, Loved
 - **Made for You**: daily mixes from your whole library — decades, genres, Heavy Rotation, Discovery
-- **Albums, Artists, Playlists, Favourites** and search as you type
+- **Albums, Artists, Songs, Genres, Favourites** and search as you type
+- **Playlists**: make, fill, reorder, rename and delete them
+- **Gapless playback** (Safari still leaves a short gap)
 - **Queue** with shuffle, repeat, drag to reorder and **Keep Playing**
 - **Synced lyrics**, full-window **Now Playing**, sleep timer, media keys
 - Light and dark appearance (automatic, or pick one); works on phones too

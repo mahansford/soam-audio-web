@@ -34,7 +34,7 @@ RUN cd /usr/share/nginx/html \
  && sed -i -e "s#/assets/app.css\"#/assets/app.css?v=$css\"#" \
            -e "s#/assets/js/main.js\"#/assets/js/main.js?v=$js\"#" \
            -e "s#/assets/js/theme.js\"#/assets/js/theme.js?v=$js\"#" index.html \
- && sed -i -E "s#from '\./([a-z]+)\.js'#from './\1.js?v=$js'#g" assets/js/*.js
+ && sed -i -E "s#from '\./([a-z0-9]+)\.js'#from './\1.js?v=$js'#g" assets/js/*.js
 
 RUN chmod 0755 /docker-entrypoint.d/40-soam-config.sh
 USER nginx

@@ -117,10 +117,14 @@ export class Session {
     return `${this.base}/rest/${endpoint}?${query}`;
   }
 
-  async call(endpoint, params = {}, { signal } = {}) {
+  async call(endpoint, params = {}, { signal, form = false } = {}) {
     let response;
     try {
-      response = await fetch(this.url(endpoint, params), { signal, credentials: 'omit' });
+      // A long list of songs doesn't fit in an address, so it's sent as a form instead.
+      const [address, query] = this.url(endpoint, params).split('?');
+      response = form
+        ? await fetch(address, { method: 'POST', body: new URLSearchParams(query), signal, credentials: 'omit' })
+        : await fetch(`${address}?${query}`, { signal, credentials: 'omit' });
     } catch (error) {
       if (error.name === 'AbortError') throw error;
       throw new SubsonicError(this.base
@@ -215,6 +219,60 @@ export class Session {
     const playlist = (await this.call('getPlaylist', { id })).playlist;
     playlist.entry = playlist.entry || [];
     return playlist;
+  }
+
+  // ── Making and changing playlists ───────────────────────
+
+  async createPlaylist(name, songId = []) {
+    const r = await this.call('createPlaylist', { name, songId }, { form: songId.length > 50 });
+    return r.playlist || {};
+  }
+
+  addToPlaylist(playlistId, songIdToAdd) {
+    return this.call('updatePlaylist', { playlistId, songIdToAdd }, { form: songIdToAdd.length > 50 });
+  }
+
+  editPlaylist(playlistId, { name, comment }) { return this.call('updatePlaylist', { playlistId, name, comment }); }
+
+  removeFromPlaylist(playlistId, songIndexToRemove) {
+    return this.call('updatePlaylist', { playlistId, songIndexToRemove }, { form: songIndexToRemove.length > 50 });
+  }
+
+  /** The same playlist with its songs in a new order. */
+  replacePlaylistSongs(playlistId, songId) {
+    return this.call('createPlaylist', { playlistId, songId }, { form: songId.length > 50 });
+  }
+
+  deletePlaylist(id) { return this.call('deletePlaylist', { id }); }
+
+  // ── Favourites, genres and an artist's best known songs ─
+
+  async getStarred() {
+    const s = (await this.call('getStarred2')).starred2 || {};
+    return { artists: s.artist || [], albums: s.album || [], songs: s.song || [] };
+  }
+
+  async getGenres() {
+    const r = await this.call('getGenres');
+    return (r.genres && r.genres.genre) || [];
+  }
+
+  async getAlbumsByGenre(genre, size = 80, offset = 0) {
+    const r = await this.call('getAlbumList2', { type: 'byGenre', genre, size, offset });
+    return (r.albumList2 && r.albumList2.album) || [];
+  }
+
+  async getSongsByGenre(genre, count = 200) {
+    const r = await this.call('getSongsByGenre', { genre, count });
+    return (r.songsByGenre && r.songsByGenre.song) || [];
+  }
+
+  /** The server gets these from Last.fm, when that's set up; otherwise there are none. */
+  async getTopSongs(artist, count = 10) {
+    try {
+      const r = await this.call('getTopSongs', { artist, count });
+      return (r.topSongs && r.topSongs.song) || [];
+    } catch { return []; }
   }
 
   setStarred(starred, kind, id) {

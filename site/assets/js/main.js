@@ -3,16 +3,19 @@
 // the Up Next / Lyrics panel, full-window Now Playing, and every click and key.
 
 import { AuthMethods, config, normaliseServerURL, Session } from './api.js';
+import { showBackdrop } from './backdrop.js';
 import { christmasAvailable, christmasIsOn, santaHat, setChristmas, startChristmas, applyChristmas } from './festive.js';
 import { icon, icons } from './icons.js';
 import { MixService } from './mixes.js';
 import { Player } from './player.js';
+import { addToPlaylist, newPlaylist, Playlists } from './playlists.js';
 import {
-  app, closeMenu, esc, Favourites, format, getList, heartButton, markCurrentSong, menuFrom, menuIsOpen, showMenu, toast,
+  app, closeMenu, esc, Favourites, format, getList, heartButton, markCurrentSong, menuFrom, menuIsOpen, sheet, showMenu, toast,
   artwork,
 } from './ui.js';
 import {
-  albumsView, albumView, artistsView, artistView, homeView, mixesView, mixView, playlistsView, playlistView, searchView,
+  albumsView, albumView, artistsView, artistView, favouritesView, genresView, homeView, mixesView, mixView, playlistsView,
+  playlistView, searchView, songsView,
 } from './views.js';
 
 const root = document.getElementById('app');
@@ -24,9 +27,19 @@ const SECTIONS = [
   { id: 'recent', title: 'Recently Added', icon: 'clock' },
   { id: 'albums', title: 'Albums', icon: 'stack' },
   { id: 'artists', title: 'Artists', icon: 'mic' },
+  { id: 'songs', title: 'Songs', icon: 'note' },
+  { id: 'genres', title: 'Genres', icon: 'tag' },
   { id: 'favourites', title: 'Favourites', icon: 'heart' },
   { group: 'Playlists' },
+  { id: 'playlists', title: 'All Playlists', icon: 'list' },
+];
+
+/** Along the bottom on phones, where the sidebar is out of sight. */
+const TABS = [
+  { id: 'home', title: 'Home', icon: 'home' },
+  { id: 'albums', title: 'Albums', icon: 'stack' },
   { id: 'playlists', title: 'Playlists', icon: 'list' },
+  { id: 'search', title: 'Search', icon: 'search' },
 ];
 
 // ── Sign in ───────────────────────────────────────────────
@@ -199,13 +212,16 @@ function start(session) {
   app.favourites = new Favourites(session);
   app.player = new Player(session);
   app.mixes = new MixService(session);
+  app.playlists = new Playlists(session);
   document.title = 'SoAm Audio';
   buildShell();
   app.player.addEventListener('change', event => playerChanged(event.detail));
-  app.mixes.addEventListener('change', () => ui.view?.redrawMixes?.(page(), setTitle));
+  app.mixes.addEventListener('change', redrawMixes);
+  app.playlists.addEventListener('change', updateSidebarPlaylists);
   window.addEventListener('hashchange', route);
   route();
   app.mixes.loadIfNeeded();
+  app.playlists.refresh();
   // Left open overnight: make the new day's mixes.
   const newDay = () => { if (document.hidden) return; applyChristmas(); app.mixes.loadIfNeeded(); };
   document.addEventListener('visibilitychange', newDay);
@@ -219,8 +235,9 @@ function buildShell() {
     <aside class="sidebar">
       <div class="sidebar-search">${icon('search')}<input id="search" type="search" placeholder="Artists, Albums, Songs" aria-label="Search" autocomplete="off" spellcheck="false"></div>
       <nav class="sidebar-list">${SECTIONS.map(s => s.group
-        ? `<div class="sidebar-group">${esc(s.group)}</div>`
+        ? `<div class="sidebar-group">${esc(s.group)}${s.group === 'Playlists' ? `<button data-action="new-playlist" title="New Playlist">${icon('plus')}</button>` : ''}</div>`
         : `<a class="sidebar-item" href="#/${s.id}" data-section="${s.id}">${icon(s.icon)}<span>${esc(s.title)}</span></a>`).join('')}
+        <div class="sidebar-playlists"></div>
       </nav>
       <div class="sidebar-footer">
         ${appearanceButtons()}
@@ -228,8 +245,9 @@ function buildShell() {
       </div>
     </aside>
     <main class="detail">
+      <div class="backdrop" aria-hidden="true"></div>
       <header class="toolbar">
-        <button class="tool sidebar-toggle" data-action="toggle-sidebar" title="Show Sidebar">${icon('upNext')}</button>
+        <button class="tool sidebar-toggle" data-action="toggle-sidebar" title="Show Sidebar">${icon('menu')}</button>
         <div class="nav-buttons">
           <button class="tool" data-action="back" title="Back">${icon('chevronLeft')}</button>
           <button class="tool" data-action="forward" title="Forward">${icon('chevronRight')}</button>
@@ -240,29 +258,59 @@ function buildShell() {
       </header>
       <div class="page" id="page" tabindex="-1"></div>
       <div class="player-bar">${playerBarHTML()}</div>
+      <nav class="tab-bar" aria-label="Sections">${TABS.map(t =>
+        `<a href="#/${t.id}" data-tab="${t.id}">${icon(t.icon)}<span>${esc(t.title)}</span></a>`).join('')}
+        <button data-action="toggle-sidebar">${icon('menu')}<span>More</span></button></nav>
     </main>
     <aside class="inspector" aria-label="Side panel"></aside>
   </div>
   <div class="now-playing" aria-hidden="true"></div>`;
 
   const search = document.getElementById('search');
-  let debounce;
-  search.addEventListener('input', () => {
-    clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      const q = search.value.trim();
-      const hash = `#/search/${encodeURIComponent(q)}`;
-      // One search is one step back, not one for every pause in typing.
-      if (q && location.hash.startsWith('#/search/')) { if (location.hash !== hash) location.replace(hash); }
-      else if (q) location.hash = hash;
-      else if (location.hash.startsWith('#/search/')) location.hash = `#/${lastSection}`;
-    }, 250);
-  });
+  search.addEventListener('input', () => searchSoon(search.value, `#/${lastSection}`));
   search.addEventListener('keydown', event => {
     if (event.key === 'Escape') { search.value = ''; search.dispatchEvent(new Event('input')); search.blur(); }
   });
+  page().addEventListener('scroll', pageScrolled, { passive: true });
   updatePlayerBar();
   renderInspector();
+}
+
+let searchDelay;
+/** Searches after a pause in typing. One search is one step back, not one for every pause. */
+function searchSoon(text, whenEmpty) {
+  clearTimeout(searchDelay);
+  searchDelay = setTimeout(() => {
+    const query = text.trim();
+    const isSearching = /^#\/search(\/|$)/.test(location.hash);
+    const hash = query ? `#/search/${encodeURIComponent(query)}` : whenEmpty;
+    if (location.hash === hash || (!query && !isSearching)) return;
+    if (query && isSearching) location.replace(hash); else location.hash = hash;
+  }, 250);
+}
+
+/** The colours move with the page, and the title joins the toolbar once it's out of sight. */
+function pageScrolled() {
+  const el = page();
+  const detail = el.parentElement;
+  detail.classList.toggle('scrolled', el.scrollTop > 4);
+  detail.querySelector('.backdrop').style.transform = `translateY(${-Math.max(0, el.scrollTop)}px)`;
+  const heading = el.querySelector('.collection-text h1, .artist-header h1');
+  detail.classList.toggle('title-in-page', !!heading && heading.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 4);
+}
+
+function setBackdrop(coverArt) {
+  const detail = document.querySelector('.detail');
+  detail.classList.toggle('with-wash', !!coverArt);
+  showBackdrop(detail.querySelector('.backdrop'), coverArt ? app.session.coverURL(coverArt, 300) : '');
+}
+
+const redrawMixes = () => { ui.view?.redrawMixes?.(page(), setTitle, setBackdrop); pageScrolled(); };
+
+function updateSidebarPlaylists() {
+  document.querySelector('.sidebar-playlists').innerHTML = app.playlists.list.map(p =>
+    `<a class="sidebar-item" href="#/playlist/${encodeURIComponent(p.id)}" data-playlist="${esc(p.id)}" title="${esc(p.name)}">${icon('note')}<span>${esc(p.name)}</span></a>`).join('');
+  markSidebar();
 }
 
 const page = () => document.getElementById('page');
@@ -281,7 +329,10 @@ function viewFor(hash) {
     case 'recent': return { section: 'recent', view: albumsView({ title: 'Recently Added', fixedSort: 'newest' }) };
     case 'albums': return { section: 'albums', view: albumsView({ title: 'Albums' }) };
     case 'artists': return { section: 'artists', view: artistsView() };
-    case 'favourites': return { section: 'favourites', view: albumsView({ title: 'Favourites', fixedSort: 'starred' }) };
+    case 'songs': return { section: 'songs', view: songsView() };
+    case 'genres': return { section: 'genres', view: genresView() };
+    case 'genre': return { view: albumsView({ title: arg, genre: arg }) };
+    case 'favourites': return { section: 'favourites', view: favouritesView() };
     case 'playlists': return { section: 'playlists', view: playlistsView() };
     case 'album': return { view: albumView(arg) };
     case 'artist': return { view: artistView(arg) };
@@ -301,7 +352,7 @@ function route() {
   ui.view = view;
   const token = ++ui.routeToken;
   if (section) { lastSection = section; sessionStorage.setItem('soam.section', section); }
-  document.querySelectorAll('.sidebar-item').forEach(a => a.classList.toggle('selected', a.dataset.section === (section || (search ? '' : lastSection))));
+  markSidebar();
   const searchField = document.getElementById('search');
   if (search == null && searchField.value && document.activeElement !== searchField) searchField.value = '';
   if (search != null && document.activeElement !== searchField) searchField.value = search;
@@ -309,16 +360,34 @@ function route() {
   document.querySelector('.toolbar-items').innerHTML = view.toolbar || '';
   const el = page();
   el.scrollTop = 0;
+  setBackdrop(null);
+  pageScrolled();
   renderView(token);
+}
+
+function markSidebar() {
+  const [name, id] = location.hash.replace(/^#\/?/, '').split('/');
+  const playlist = name === 'playlist' ? app.playlists.list.find(p => encodeURIComponent(p.id) === id) : null;
+  const section = name === 'search' || playlist ? null : lastSection;
+  document.querySelectorAll('.sidebar-item').forEach(a => a.classList.toggle('selected',
+    a.dataset.playlist ? a.dataset.playlist === playlist?.id : a.dataset.section === section));
+  document.querySelectorAll('.tab-bar a').forEach(a => a.classList.toggle('selected',
+    a.dataset.tab === (name === 'search' ? 'search' : name === 'playlist' ? 'playlists' : lastSection)));
 }
 
 function renderView(token = ui.routeToken, options = {}) {
   const isCurrent = () => token === ui.routeToken;
-  return ui.view.render(page(), isCurrent, { setTitle: title => isCurrent() && setTitle(title), ...options });
+  const drawn = ui.view.render(page(), isCurrent, {
+    setTitle: title => isCurrent() && setTitle(title), setBackdrop: cover => isCurrent() && setBackdrop(cover), ...options });
+  return Promise.resolve(drawn).then(() => { if (isCurrent()) pageScrolled(); });
 }
+
+/** Draws the page again where it is, after changing what's on it. */
+const redrawPage = (token = ui.routeToken) => () => { if (token === ui.routeToken) renderView(token, { quiet: true }); };
 
 function setTitle(title) {
   document.querySelector('.toolbar-title').textContent = title;
+  requestAnimationFrame(pageScrolled);
   document.title = `${title} – SoAm Audio`;
 }
 
@@ -557,8 +626,10 @@ function renderNowPlaying() {
   if (!song) return setNowPlaying(false);
   const side = ui.npShowsSide ? ui.npSide : null;
   const format_ = [song.suffix?.toUpperCase(), song.bitRate ? `${song.bitRate} kbps` : null].filter(Boolean).join(' · ');
-  np.innerHTML = `<div class="np-backdrop"><img src="${esc(app.session.coverURL(song.coverArt, 300))}" alt=""></div>
-    <div class="np-top">
+  // The backdrop stays put between songs, so its colours can fade from one to the next.
+  if (!np.querySelector('.np-backdrop')) np.innerHTML = '<div class="np-backdrop"></div><div class="np-content"></div>';
+  showBackdrop(np.querySelector('.np-backdrop'), song.coverArt ? app.session.coverURL(song.coverArt, 300) : '');
+  np.querySelector('.np-content').innerHTML = `<div class="np-top">
       <button class="np-round" data-action="hide-now-playing" title="Back to Library (Esc)">${icon('chevronDown')}</button>
       <div class="np-toggles">
         <button class="np-round ${side === 'lyrics' ? 'on' : ''}" data-action="np-side" data-side="lyrics" title="${side === 'lyrics' ? 'Hide' : 'Show'} Lyrics">${icon('quote')}</button>
@@ -572,6 +643,7 @@ function renderNowPlaying() {
           <div class="text"><div class="title">${esc(song.title)}</div>
             <div class="sub">${song.artistId ? `<a href="#/artist/${encodeURIComponent(song.artistId)}">${esc(song.artist || '')}</a>` : esc(song.artist || '')}${song.album ? ` — ${song.albumId ? `<a href="#/album/${encodeURIComponent(song.albumId)}">${esc(song.album)}</a>` : esc(song.album)}` : ''}</div></div>
           ${heartButton('song', song, 'np-heart')}
+          <button class="np-more" data-action="np-menu" title="More">${icon('ellipsis')}</button>
         </div>
         <div class="np-controls">${scrubberHTML()}${transportHTML(true)}</div>
         <div class="np-extras">
@@ -639,12 +711,30 @@ function songMenu(row, x, y) {
     { label: 'Play', run: () => app.player.play(songs, { startAt: index, source }) },
     { label: 'Play Next', run: () => app.player.playNext(songsForRow(row)) },
     { label: 'Add to Queue', run: () => app.player.addToQueue(songsForRow(row)) },
+    { label: 'Add to Playlist…', run: () => addToPlaylist(songsForRow(row)) },
+    ...playlistEditing(row, index),
     '-',
     { label: loved ? 'Unlove' : 'Love', run: () => app.favourites.toggle('song', song) },
     '-',
     ...(!inTable && song.albumId ? [{ label: 'Go to Album', run: () => { location.hash = `#/album/${encodeURIComponent(song.albumId)}`; } }] : []),
     ...(song.artistId ? [{ label: 'Go to Artist', run: () => { location.hash = `#/artist/${encodeURIComponent(song.artistId)}`; } }] : []),
   ]);
+}
+
+/** What a row's menu adds on one of your own playlists. */
+function playlistEditing(row, index) {
+  const view = ui.view;
+  if (!row.draggable || !view.canEdit?.()) return [];
+  const rows = row.classList.contains('selected') ? [...row.closest('.track-list').querySelectorAll('.track.selected')] : [row];
+  const indexes = rows.map(r => Number(r.dataset.index));
+  const last = row.parentElement.querySelectorAll('.track').length - 1;
+  return [
+    { label: rows.length > 1 ? `Remove ${rows.length} Songs from Playlist` : 'Remove from Playlist', run: () => view.removeSongs(indexes, redrawPage()) },
+    ...(touchOnly.matches ? [  // (with a mouse, drag them)
+      { label: 'Move Up', disabled: index === 0, run: () => view.moveSong(index, index - 1, redrawPage()) },
+      { label: 'Move Down', disabled: index === last, run: () => view.moveSong(index, index + 2 > last ? null : index + 2, redrawPage()) },
+    ] : []),
+  ];
 }
 
 async function albumSongs(id) {
@@ -660,6 +750,7 @@ function albumMenu(id, x, y) {
     '-',
     { label: 'Play Next', run: run(({ songs }) => app.player.playNext(songs)) },
     { label: 'Add to Queue', run: run(({ songs }) => app.player.addToQueue(songs)) },
+    { label: 'Add to Playlist…', run: run(({ songs }) => addToPlaylist(songs)) },
   ]);
 }
 
@@ -673,6 +764,7 @@ function mixMenu(id, x, y) {
     '-',
     { label: 'Play Next', run: () => app.player.playNext(mix.songs) },
     { label: 'Add to Queue', run: () => app.player.addToQueue(mix.songs) },
+    { label: 'Add to Playlist…', run: () => addToPlaylist(mix.songs) },
   ]);
 }
 
@@ -714,11 +806,16 @@ async function resume(kind, id) {
   }
 }
 
+/** Leaves Now Playing for a page, even when it's the one already underneath. */
+function goTo(hash) {
+  if (location.hash === hash) setNowPlaying(false); else location.hash = hash;
+}
+
 const stillOn = token => () => token === ui.routeToken;
 
 function toggleChristmas() {
   setChristmas(!christmasIsOn());
-  ui.view?.redrawMixes?.(page(), setTitle);
+  redrawMixes();
 }
 
 const actions = {
@@ -735,7 +832,7 @@ const actions = {
   'server-menu': el => menuFrom(el, [
     { label: app.session.username ? `Signed in as ${app.session.username}` : 'Signed in with an API key', run() {}, disabled: true },
     '-',
-    { label: 'Streaming Quality…', run: showSettings },
+    { label: 'Playback Settings…', run: showSettings },
     ...(christmasAvailable() ? [{ label: christmasIsOn() ? 'Take Down the Christmas Decorations' : 'Put Up the Christmas Decorations', run: toggleChristmas }] : []),
     ...(website || testflight ? ['-'] : []),
     ...(website ? [{ label: 'SoAm Audio Website…', run: () => window.open(website.href, '_blank', 'noopener') }] : []),
@@ -764,9 +861,13 @@ const actions = {
   },
   'list-menu': el => {
     const { songs } = songsFrom(el);
+    const disabled = !songs.length;
     menuFrom(el, [
-      { label: 'Play Next', run: () => app.player.playNext(songs) },
-      { label: 'Add to Queue', run: () => app.player.addToQueue(songs) },
+      { label: 'Play Next', disabled, run: () => app.player.playNext(songs) },
+      { label: 'Add to Queue', disabled, run: () => app.player.addToQueue(songs) },
+      { label: 'Add to Playlist…', disabled, run: () => addToPlaylist(songs) },
+      '-',
+      ...(ui.view.menuItems?.(redrawPage()) || []),
     ]);
   },
   'row-play': el => {
@@ -805,6 +906,26 @@ const actions = {
       body.scrollTo({ top: body.querySelector('.np-side').offsetTop - 60, behavior: 'smooth' });
     }
   },
+  'np-menu': el => {
+    const song = app.player.current;
+    if (!song) return;
+    menuFrom(el, [
+      { label: 'Add to Playlist…', run: () => addToPlaylist([song]) },
+      { label: 'Add the Whole Queue to a Playlist…', run: () => addToPlaylist(app.player.items.map(i => i.song)) },
+      '-',
+      ...(song.albumId ? [{ label: 'Go to Album', run: () => goTo(`#/album/${encodeURIComponent(song.albumId)}`) }] : []),
+      ...(song.artistId ? [{ label: 'Go to Artist', run: () => goTo(`#/artist/${encodeURIComponent(song.artistId)}`) }] : []),
+    ]);
+  },
+  'new-playlist': async () => {
+    const playlist = await newPlaylist();
+    if (playlist?.id) location.hash = `#/playlist/${encodeURIComponent(playlist.id)}`;
+  },
+  'genre-shuffle': el => ui.view.shuffleGenre?.(el),
+  'shuffle-all': el => ui.view.shuffleAll?.(el),
+  biography: el => {
+    el.textContent = el.closest('.biography').classList.toggle('open') ? 'Less' : 'More';
+  },
   'sleep-menu': el => menuFrom(el, [
     ...[15, 30, 45, 60].map(min => ({ label: `${min} Minutes`, run: () => setSleepTimer(min) })),
     { label: 'End of Song', run: () => setSleepTimer('end') },
@@ -840,7 +961,7 @@ document.addEventListener('click', event => {
   if (menuIsOpen() && !event.target.closest('.menu')) closeMenu();
   // On a phone the sidebar covers the page: a tap beside it puts it away.
   const shell = document.querySelector('.window.show-sidebar');
-  if (shell && !event.target.closest('.sidebar, .sidebar-toggle')) return shell.classList.remove('show-sidebar');
+  if (shell && !event.target.closest('.sidebar, [data-action="toggle-sidebar"]')) return shell.classList.remove('show-sidebar');
   // A link in Now Playing to the page already underneath: just go back to it.
   const link = event.target.closest('.now-playing a[href^="#"]');
   if (link && link.hash === location.hash) { event.preventDefault(); return setNowPlaying(false); }
@@ -918,6 +1039,7 @@ document.addEventListener('contextmenu', event => {
     return showMenu(event.clientX, event.clientY, [
       { label: 'Play Next', run: () => app.player.playNext([song]) },
       { label: 'Add to Queue', run: () => app.player.addToQueue([song]) },
+      { label: 'Add to Playlist…', run: () => addToPlaylist([song]) },
     ]);
   }
   const card = event.target.closest('[data-menu]');
@@ -929,6 +1051,7 @@ document.addEventListener('contextmenu', event => {
     const id = Number(queueRow.dataset.item);
     return showMenu(event.clientX, event.clientY, [
       { label: 'Play Now', run: () => app.player.jump(id) },
+      { label: 'Add to Playlist…', run: () => addToPlaylist(app.player.items.filter(i => i.id === id).map(i => i.song)) },
       { label: 'Remove from Up Next', run: () => app.player.removeItems([id]) },
     ]);
   }
@@ -944,6 +1067,7 @@ document.addEventListener('change', event => {
 // Scrubbing and volume.
 document.addEventListener('input', event => {
   const t = event.target;
+  if (t.matches('[data-search]')) searchSoon(t.value, '#/search');
   if (t.matches('.seek')) {
     scrubbing = t;
     const s = t.closest('.scrubber');
@@ -966,7 +1090,16 @@ document.addEventListener('change', event => {
 
 // Reordering Up Next by dragging.
 let dragging = null;
+let draggedSong = null;  // or a song in one of your playlists, by its row
+const dropMarks = () => document.querySelectorAll('.drop-before, .drop-after').forEach(r => r.classList.remove('drop-before', 'drop-after'));
 document.addEventListener('dragstart', event => {
+  draggedSong = event.target.closest?.('.track[draggable="true"]') || null;
+  if (draggedSong) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draggedSong.querySelector('.title').textContent);
+    draggedSong.classList.add('dragging');
+    return;
+  }
   const row = event.target.closest?.('.queue-row:not(.current-song)');
   if (!row) return;
   dragging = Number(row.dataset.item);
@@ -975,6 +1108,13 @@ document.addEventListener('dragstart', event => {
   row.classList.add('dragging');
 });
 document.addEventListener('dragover', event => {
+  const over = draggedSong && event.target.closest('.track');
+  if (over && over.parentElement === draggedSong.parentElement) {
+    event.preventDefault();
+    dropMarks();
+    const rect = over.getBoundingClientRect();
+    over.classList.add(event.clientY < rect.top + rect.height / 2 ? 'drop-before' : 'drop-after');
+  }
   if (dragging == null) return;
   const row = event.target.closest('.queue-row:not(.current-song)');
   const list = event.target.closest('.queue-list');
@@ -987,6 +1127,13 @@ document.addEventListener('dragover', event => {
   }
 });
 document.addEventListener('drop', event => {
+  const onto = draggedSong && document.querySelector('.track.drop-before, .track.drop-after');
+  if (onto) {
+    event.preventDefault();
+    const before = onto.classList.contains('drop-before') ? onto : onto.nextElementSibling;
+    ui.view.moveSong?.(Number(draggedSong.dataset.index), before ? Number(before.dataset.index) : null, redrawPage());
+    return;
+  }
   if (dragging == null) return;
   event.preventDefault();
   const target = document.querySelector('.queue-row.drop-before, .queue-row.drop-after');
@@ -1001,13 +1148,14 @@ document.addEventListener('drop', event => {
 });
 document.addEventListener('dragend', () => {
   dragging = null;
+  draggedSong = null;
   document.querySelectorAll('.dragging, .drop-before, .drop-after').forEach(r => r.classList.remove('dragging', 'drop-before', 'drop-after'));
 });
 
 // ── Keys ──────────────────────────────────────────────────
 
 document.addEventListener('keydown', event => {
-  if (!app.player) return;
+  if (!app.player || document.querySelector('dialog[open]')) return;
   const typing = event.target.closest?.('input, select, textarea') && !event.target.matches('[type=range]');
   if (event.key === 'Escape') {
     if (menuIsOpen()) return closeMenu();
@@ -1041,26 +1189,21 @@ document.addEventListener('keydown', event => {
 
 // ── Settings ──────────────────────────────────────────────
 
-function showSettings() {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'sheet';
+async function showSettings() {
+  const p = app.player;
   const rates = [[0, 'Original'], [320, '320 kbps'], [256, '256 kbps'], [192, '192 kbps'], [128, '128 kbps'], [96, '96 kbps']];
-  dialog.innerHTML = `<form method="dialog">
-    <h2>Streaming Quality</h2>
-    <p class="footnote">Original plays the files as they are on your server. Lower qualities are converted to MP3 by the server, which uses less data.</p>
+  const form = await sheet(`<h2>Playback Settings</h2>
     <label class="form-row"><span>Quality</span><select name="rate">${rates.map(([v, l]) =>
-      `<option value="${v}" ${v === app.player.maxBitRate ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <div class="form-actions"><button class="button" value="cancel">Cancel</button><button class="button prominent" value="ok">Done</button></div>
-  </form>`;
-  document.body.append(dialog);
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'ok') {
-      app.player.setMaxBitRate(Number(dialog.querySelector('[name=rate]').value));
-      toast('Applies from the next song.');
-    }
-    dialog.remove();
-  });
-  dialog.showModal();
+      `<option value="${v}" ${v === p.maxBitRate ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <p class="footnote">Original plays the files as they are on your server. Lower qualities are converted to MP3 by the server, which uses less data.</p>
+    <label class="form-row"><span>Gapless</span><input type="checkbox" name="gapless" ${p.gapless ? 'checked' : ''}></label>
+    <p class="footnote">Gets the next song ready early, so albums made to run together aren't interrupted.</p>
+    <div class="form-actions"><button class="button" type="button" data-cancel>Cancel</button><button class="button prominent" value="ok">Done</button></div>`);
+  if (!form) return;
+  const rate = Number(form.get('rate'));
+  if (rate !== p.maxBitRate) toast('The new quality applies from the next song.');
+  p.setMaxBitRate(rate);
+  p.setGapless(form.has('gapless'));
 }
 
 // ── Start (last, so everything above is defined) ──────────

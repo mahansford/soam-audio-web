@@ -97,7 +97,7 @@ export function artwork(coverArt, { size = 300, cls = '', placeholder = 'note', 
 // Hide covers that fail (or swap in their fallback), so the placeholder shows.
 document.addEventListener('error', event => {
   const img = event.target;
-  if (!(img instanceof HTMLImageElement) || !img.closest('.art, .mix-cover, .backdrop')) return;
+  if (!(img instanceof HTMLImageElement) || !img.closest('.art, .mix-cover')) return;
   if (img.dataset.fallback) {
     img.src = img.dataset.fallback;
     delete img.dataset.fallback;
@@ -186,13 +186,30 @@ export function registerList(songs, source = null) {
 export const getList = id => lists.get(id);
 
 /** The track table, as in the Mac app: album style (track numbers) or collection style (artwork). */
-export function trackList(songs, { source = null, albumArtist = null, album = false } = {}) {
+export function trackList(songs, { source = null, albumArtist = null, album = false, movable = false } = {}) {
   const list = registerList(songs, source);
+  const showsArtwork = !album;
+  return `<div class="track-list ${showsArtwork ? 'with-art' : ''}" data-list="${list}">
+    <div class="track-header">
+      <div class="track-leading">#</div>
+      <div class="track-title">Title</div>
+      ${showsArtwork ? '<div class="track-album">Album</div>' : ''}
+      <div class="track-heart-space"></div>
+      <div class="track-duration">${icon('clock')}</div>
+      <div class="track-more-space"></div>
+    </div>
+    ${trackRows(songs, list, { albumArtist, album, movable })}
+  </div>`;
+}
+
+/** Rows for songs[from...] of a registered list (so a long list can grow as it's scrolled). */
+export function trackRows(songs, list, { albumArtist = null, album = false, movable = false, from = 0 } = {}) {
   const showsArtwork = !album;
   const discs = new Set(songs.map(s => s.discNumber).filter(Boolean));
   const groupDiscs = album && discs.size > 1;
   let lastDisc = null;
-  const rows = songs.map((song, index) => {
+  return songs.slice(from).map((song, n) => {
+    const index = from + n;
     let disc = '';
     if (groupDiscs && song.discNumber !== lastDisc) {
       lastDisc = song.discNumber;
@@ -200,7 +217,7 @@ export function trackList(songs, { source = null, albumArtist = null, album = fa
     }
     const artist = song.artist && (showsArtwork || song.artist !== albumArtist) ? song.artist : '';
     const number = album ? (song.track || index + 1) : index + 1;
-    return `${disc}<div class="track ${showsArtwork ? 'with-art' : ''}" data-list="${list}" data-index="${index}" data-song="${esc(song.id)}" role="row" tabindex="-1">
+    return `${disc}<div class="track ${showsArtwork ? 'with-art' : ''}" data-list="${list}" data-index="${index}" data-song="${esc(song.id)}" tabindex="-1" ${movable ? 'draggable="true"' : ''}>
       <div class="track-leading">
         ${showsArtwork ? artwork(song.coverArt, { size: 80, cls: 'thumb' }) : `<span class="track-number">${esc(number)}</span>`}
         <button class="track-play" data-action="row-play" title="Play">${icon('play')}</button>
@@ -214,17 +231,6 @@ export function trackList(songs, { source = null, albumArtist = null, album = fa
       <button class="track-more" data-action="row-menu" title="More">${icon('ellipsis')}</button>
     </div>`;
   }).join('');
-  return `<div class="track-list ${showsArtwork ? 'with-art' : ''}" data-list="${list}">
-    <div class="track-header">
-      <div class="track-leading">#</div>
-      <div class="track-title">Title</div>
-      ${showsArtwork ? '<div class="track-album">Album</div>' : ''}
-      <div class="track-heart-space"></div>
-      <div class="track-duration">${icon('clock')}</div>
-      <div class="track-more-space"></div>
-    </div>
-    ${rows}
-  </div>`;
 }
 
 /** Marks the playing song in every list on the page. */
@@ -303,6 +309,31 @@ export const menuIsOpen = () => !!openMenu;
 export function menuFrom(button, items) {
   const rect = button.getBoundingClientRect();
   showMenu(rect.left, rect.bottom + 4, items);
+}
+
+// ── Sheets ────────────────────────────────────────────────
+
+/** A small form over the page. Gives back what was filled in (and `choice`, the button
+    pressed), or null if it was cancelled. */
+export function sheet(html) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet';
+  dialog.innerHTML = `<form method="dialog">${html}</form>`;
+  document.body.append(dialog);
+  dialog.querySelector('[data-cancel]')?.addEventListener('click', () => dialog.close(''));
+  // A click outside it cancels, as Esc does.
+  dialog.addEventListener('mousedown', event => {
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close('');
+  });
+  dialog.showModal();
+  dialog.querySelector('input')?.select();
+  return new Promise(resolve => dialog.addEventListener('close', () => {
+    const data = dialog.returnValue ? new FormData(dialog.querySelector('form')) : null;
+    if (data) data.choice = dialog.returnValue;
+    dialog.remove();
+    resolve(data);
+  }));
 }
 
 // ── Toasts ────────────────────────────────────────────────

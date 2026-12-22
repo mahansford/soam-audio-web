@@ -1,0 +1,14 @@
+{
+  "name": "SoAm Audio",
+  "short_name": "SoAm Audio",
+  "description": "Your own music library, streamed from Navidrome or any Subsonic-compatible server.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1c1c1e",
+  "theme_color": "#1c1c1e",
+  "icons": [
+    { "src": "/assets/img/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/assets/img/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
