@@ -20,6 +20,10 @@
   <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/now-playing.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/mahansford/soam-audio-web/main/docs/home-dark.png</Screenshot>
   <Changes>
+### 0.4.2
+- New look: a flat SoAm pink icon, the SoAm logo in the name on the sign-in page, and SoAm pink for buttons and links
+- Browsers now pick up a changed icon straight away
+
 ### 0.4.1
 - New album, playlist and artist pages, and smooth colours behind them (they looked blocky before)
 - Playlists: make, fill, reorder, rename and delete them
