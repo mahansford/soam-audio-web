@@ -57,6 +57,9 @@ const website = webLink(config.websiteUrl);
 const testflight = webLink(config.testflightUrl);
 const sourceCode = webLink(config.sourceUrl)?.href || '/LICENSE';
 
+/** "SoAm Audio", with the SoAm logo for the first word. Screen readers read it as one name. */
+const brandName = '<span class="brand-name" role="img" aria-label="SoAm Audio"><img src="/assets/img/soam-logo.png" alt="" width="600" height="144">Audio</span>';
+
 function showSignIn(error = '') {
   document.title = 'SoAm Audio';
   const proxied = config.proxied;
@@ -65,7 +68,7 @@ function showSignIn(error = '') {
     <div class="sign-in-appearance">${appearanceButtons()}</div>
     <div class="sign-in-intro">
       <div class="sign-in-logo"><img class="sign-in-icon" src="/assets/img/icon-512.png" alt="" width="96" height="96">${santaHat}</div>
-      <h1>SoAm Audio</h1>
+      <h1>${brandName}</h1>
       <p>Your own music library in your browser, streamed from Navidrome or any Subsonic-compatible server.</p>
       ${proxied && serverName ? `<div class="server-chip">${icon('server')}<span>${esc(serverName)}</span></div>` : ''}
     </div>
@@ -141,7 +144,7 @@ function aboutCard() {
   return `<aside class="about-card">
     <img src="/assets/img/icon-512.png" alt="" width="40" height="40">
     <div class="about-text">
-      <div class="about-title">SoAm Audio</div>
+      <div class="about-title">${brandName}</div>
       <div class="about-sub">Also on iPhone, iPad, CarPlay and Apple TV</div>
       <div class="about-links">
         ${website ? `<a href="${esc(website.href)}" target="_blank" rel="noopener">${esc(website.host)}</a>` : ''}

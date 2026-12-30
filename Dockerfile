@@ -25,10 +25,14 @@ COPY LICENSE /usr/share/nginx/html/LICENSE
 
 USER root
 
-# Stamp CSS/JS links with a hash of their contents (app.css?v=1a2b3c4d), so browsers fetch
+# Stamp CSS, JS and image links with a hash of their contents (app.css?v=1a2b3c4d), so browsers fetch
 # the new file the moment it changes, however long they cache assets. Modules import each
 # other by relative path, so they're stamped with one hash of the whole folder.
 RUN cd /usr/share/nginx/html \
+ && find assets/img -type f | while read -r img; do \
+      v=$(md5sum "$img" | cut -c1-10); \
+      sed -i "s#/$img\"#/$img?v=$v\"#g" index.html assets/manifest.json assets/js/*.js; \
+    done \
  && css=$(md5sum assets/app.css | cut -c1-10) \
  && js=$(cat assets/js/*.js | md5sum | cut -c1-10) \
  && sed -i -e "s#/assets/app.css\"#/assets/app.css?v=$css\"#" \
